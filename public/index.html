@@ -10,12 +10,16 @@
         * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
         /* 版面固定在螢幕內，不可捲動 / 回彈 */
         html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
-        body { position: fixed; inset: 0; font-family: sans-serif; background: #fef3c7; display: flex; flex-direction: column; }
+        /* 隊伍配色：--team-dark 用於上方橫條，--team-light 用於背景 (未選隊前為沙色) */
+        body { --team-dark: #92400e; --team-light: #fef3c7; }
+        body.team-red  { --team-dark: #991b1b; --team-light: #fee2e2; }
+        body.team-blue { --team-dark: #1e3a8a; --team-light: #dbeafe; }
+        body { position: fixed; inset: 0; font-family: sans-serif; background: var(--team-light); display: flex; flex-direction: column; transition: background 0.3s; }
         button { touch-action: manipulation; cursor: pointer; }
         #teamSelect { position: fixed; inset: 0; background: rgba(0,0,0,0.85); color: white; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; gap: 20px; }
         .team-btn { font-size: 28px; padding: 20px 50px; border: none; border-radius: 15px; color: white; }
 
-        header { background: #92400e; color: white; padding: 6px 16px; display: flex; justify-content: space-between; font-size: 16px; font-weight: bold; flex-shrink: 0; }
+        header { background: var(--team-dark); color: white; padding: 6px 16px; display: flex; justify-content: space-between; font-size: 16px; font-weight: bold; flex-shrink: 0; }
         main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.4fr 1fr; padding: 10px; gap: 10px; }
 
         /* 左側：[即時戰況 + 行動] / 題目 / 手繪版 */
@@ -103,9 +107,12 @@
 
                 <!-- 行動區：之後新增的 action 也放這裡 -->
                 <div class="action-panel">
-                    <button style="background:#dc2626;" onclick="doAction('attack')">💣 投石攻擊<br>(1 AP)</button>
-                    <button style="background:#2563eb;" onclick="doAction('build')">🧱 加固城牆<br>(1 AP)</button>
-                    <button style="background:#d97706;" onclick="doAction('sandstorm')">🌪️ 沙塵暴干擾<br>(2 AP)</button>
+                    <button style="background:#dc2626;" onclick="doAction('attack')">投石攻擊<br>( 1 AP )</button>
+                    <!-- 💣 -->
+                    <button style="background:#2563eb;" onclick="doAction('build')">加固城牆<br>( 1 AP )</button>
+                    <!-- 🧱 -->
+                    <button style="background:#d97706;" onclick="doAction('sandstorm')">沙塵暴干擾<br>( 2 AP )</button>
+                    <!-- 🌪️ -->
                 </div>
             </div>
 
@@ -142,6 +149,7 @@
         function selectTeam(team) {
             myTeam = team;
             document.getElementById('teamSelect').style.display = 'none';
+            document.body.classList.add(team === 'red' ? 'team-red' : 'team-blue');
             document.getElementById('myTeamLabel').innerText = team === 'red' ? '🔴 紅隊沙堡' : '🔵 藍隊沙堡';
             socket.emit('joinTeam', team);
         }
@@ -215,7 +223,7 @@
             const btn = document.getElementById('submitBtn');
             const labels = {
                 none: '等待題目...',
-                open: '✅ 送出作答',
+                open: '🆗 送出作答',
                 cooldown: `⏳ 答錯冷卻中 ${remaining ?? ''} 秒`,
                 waiting: '⏳ 等待老師批改...',
                 done: '🎉 已答對！'
@@ -315,7 +323,7 @@
         socket.on('answerResult', ({ correct, earnedAP, elapsedTime, cooldown }) => {
             if (correct) {
                 setState('done');
-                showToast(`🎉 答對了！(耗時 ${elapsedTime} 秒)\n獲得 ${earnedAP} 點行動點數，快使用左上方技能！`, '#16a34a', 3500);
+                showToast(`✅ 答對了！(耗時 ${elapsedTime} 秒)\n獲得 ${earnedAP} 點行動點數，快使用左上方技能！`, '#16a34a', 3500);
             } else {
                 showToast(cooldown > 0 ? `❌ 答案不正確！冷卻 ${cooldown} 秒後再試` : '❌ 答案不正確，請重新計算！', '#dc2626');
                 startCooldown(cooldown);
@@ -366,8 +374,8 @@
 
             if (!myTeam) return;
             const me = state[myTeam];
-            document.getElementById('myStats').innerText = `城堡 HP: ${me.hp} | 城牆: ${me.wall} | ⚡行動點數(AP): ${me.ap}`;
+            document.getElementById('myStats').innerText = `城堡 HP: ${me.hp} | 城牆: ${me.wall} | 行動點數(AP): ${me.ap}`;
         });
     </script>
 </body>
-</html>
+</html>
