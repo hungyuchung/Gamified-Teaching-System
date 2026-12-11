@@ -19,12 +19,14 @@
         #teamSelect { position: fixed; inset: 0; background: rgba(0,0,0,0.85); color: white; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; gap: 20px; }
         .team-btn { font-size: 28px; padding: 20px 50px; border: none; border-radius: 15px; color: white; }
 
-        header { background: var(--team-dark); color: white; padding: 6px 16px; display: flex; justify-content: space-between; font-size: 16px; font-weight: bold; flex-shrink: 0; }
+        header { background: var(--team-dark); color: white; padding: 6px 16px; display: flex; justify-content: center; font-size: 18px; font-weight: bold; flex-shrink: 0; letter-spacing: 2px; }
         main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.4fr 1fr; padding: 10px; gap: 10px; }
 
         /* 左側：[即時戰況 + 行動] / 題目 / 手繪版 */
         .left-zone { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
-        .top-row { display: flex; gap: 8px; height: 112px; flex-shrink: 0; }
+        /* 左右兩側第一列同高：左為即時戰況 + 行動，右為我方數值 */
+        .top-row, .stats-panel { height: 112px; flex-shrink: 0; }
+        .top-row { display: flex; gap: 8px; }
 
         .mini-board {
             width: 200px; flex-shrink: 0;
@@ -51,6 +53,14 @@
         .scratch-hint { position: absolute; left: 8px; top: 6px; font-size: 12px; color: #9ca3af; pointer-events: none; }
         canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
         .clear-btn { position: absolute; top: 6px; right: 6px; z-index: 2; padding: 5px 10px; background: #ef4444; color: white; border: none; border-radius: 6px; font-size: 13px; }
+
+        /* 右上：我方數值條 (綠色 = 擁有，白色 = 不足) */
+        .stats-panel { background: #fffbeb; border: 2px solid #f59e0b; border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; justify-content: space-between; }
+        .stat-row { display: flex; align-items: center; gap: 8px; }
+        .stat-label { width: 92px; flex-shrink: 0; font-size: 14px; font-weight: bold; color: #374151; white-space: nowrap; }
+        .stat-bar { position: relative; flex: 1; height: 24px; background: white; border: 2px solid #9ca3af; border-radius: 12px; overflow: hidden; }
+        .stat-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #22c55e; transition: width 0.4s ease; }
+        .stat-value { position: relative; display: block; text-align: center; line-height: 20px; font-size: 14px; font-weight: bold; color: #111827; }
 
         /* 右側：作答欄 / 鍵盤或選項 / 送出 */
         .right-zone { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
@@ -83,7 +93,6 @@
 
     <header>
         <div id="myTeamLabel">未選擇隊伍</div>
-        <div id="myStats">城堡 HP: 100 | 城牆: 20 | ⚡行動點數(AP): 0</div>
     </header>
 
     <div id="toast"></div>
@@ -126,6 +135,20 @@
         </div>
 
         <div class="right-zone">
+            <div class="stats-panel" id="myStats">
+                <div class="stat-row">
+                    <span class="stat-label">城堡 HP</span>
+                    <div class="stat-bar"><div class="stat-fill" id="hpFill"></div><span class="stat-value" id="hpVal">100</span></div>
+                </div>
+                <div class="stat-row">
+                    <span class="stat-label">城牆 SHD</span>
+                    <div class="stat-bar"><div class="stat-fill" id="wallFill"></div><span class="stat-value" id="wallVal">20</span></div>
+                </div>
+                <div class="stat-row">
+                    <span class="stat-label">行動點數 AP</span>
+                    <div class="stat-bar"><div class="stat-fill" id="apFill"></div><span class="stat-value" id="apVal">0</span></div>
+                </div>
+            </div>
             <div class="answer-display" id="ansDisplay"></div>
             <div class="input-area">
                 <div class="numpad" id="numpad">
@@ -150,7 +173,8 @@
             myTeam = team;
             document.getElementById('teamSelect').style.display = 'none';
             document.body.classList.add(team === 'red' ? 'team-red' : 'team-blue');
-            document.getElementById('myTeamLabel').innerText = team === 'red' ? '🔴 紅隊沙堡' : '🔵 藍隊沙堡';
+            document.getElementById('myTeamLabel').innerText = team === 'red' ? '紅隊沙堡' : '藍隊沙堡';
+            // 🔴🔵
             socket.emit('joinTeam', team);
         }
 
@@ -337,6 +361,15 @@
             showToast(`⏳ 已送出作答！(耗時 ${elapsedTime} 秒)\n等待老師批改中...`, '#2563eb');
         });
 
+        // 數值條滿格的上限：超過上限時數值條維持全滿，數字照實顯示
+        const STAT_MAX = { hp: 100, wall: 100, ap: 10 };
+        function setStatBar(key, value) {
+            const pct = Math.max(0, Math.min(100, value / STAT_MAX[key] * 100));
+            document.getElementById(key + 'Fill').style.width = pct + '%';
+            document.getElementById(key + 'Val').innerText = key === 'hp' ? `${value} / ${STAT_MAX.hp}` : value;
+        }
+        setStatBar('hp', 100); setStatBar('wall', 20); setStatBar('ap', 0);
+
         function doAction(action) {
             socket.emit('castleAction', { team: myTeam, action });
         }
@@ -374,7 +407,9 @@
 
             if (!myTeam) return;
             const me = state[myTeam];
-            document.getElementById('myStats').innerText = `城堡 HP: ${me.hp} | 城牆: ${me.wall} | 行動點數(AP): ${me.ap}`;
+            setStatBar('hp', me.hp);
+            setStatBar('wall', me.wall);
+            setStatBar('ap', me.ap);
         });
     </script>
 </body>
