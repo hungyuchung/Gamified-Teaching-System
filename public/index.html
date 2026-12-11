@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>沙子城堡數學對戰 - 學生端</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+        body { margin: 0; font-family: sans-serif; background: #fef3c7; height: 100vh; display: flex; flex-direction: column; position: relative; }
+        #teamSelect { position: fixed; inset: 0; background: rgba(0,0,0,0.85); color: white; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; gap: 20px; }
+        .team-btn { font-size: 28px; padding: 20px 50px; border: none; border-radius: 15px; color: white; cursor: pointer; }
+
+        header { background: #92400e; color: white; padding: 10px 20px; display: flex; justify-content: space-between; font-size: 18px; font-weight: bold; }
+        main { flex: 1; display: flex; padding: 12px; gap: 12px; overflow: hidden; }
+
+        /* 左側：題目 + 草稿紙 + 左下角迷你 Board */
+        .left-zone { flex: 1.35; display: flex; flex-direction: column; gap: 10px; }
+        .question-box { background: white; padding: 12px 15px; border-radius: 12px; font-size: 20px; min-height: 95px; border: 3px solid #d97706; }
+        .bottom-left-row { flex: 1; display: flex; gap: 10px; min-height: 0; }
+
+        /* 左下角縮小版 Board 視窗 */
+        .mini-board {
+            width: 210px;
+            background: linear-gradient(180deg, #7dd3fc 0%, #bae6fd 58%, #fde68a 58%, #f59e0b 100%);
+            border-radius: 12px;
+            border: 2px solid #92400e;
+            padding: 6px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            box-shadow: inset 0 0 8px rgba(0,0,0,0.12);
+        }
+        .mini-board-title { font-size: 12px; font-weight: bold; text-align: center; background: rgba(255,255,255,0.85); border-radius: 6px; padding: 2px; }
+        .mini-teams { display: flex; justify-content: space-around; align-items: flex-end; flex: 1; }
+        .mini-team { display: flex; flex-direction: column; align-items: center; width: 48%; }
+        .mini-hp-text { font-size: 11px; font-weight: bold; background: rgba(255,255,255,0.9); padding: 1px 4px; border-radius: 4px; margin-bottom: 2px; }
+        .mini-castle-svg { width: 82px; height: 76px; overflow: visible; }
+
+        @keyframes miniShake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-6px); }
+            75% { transform: translateX(6px); }
+        }
+        .mini-shake { animation: miniShake 0.35s ease; }
+
+        .scratchpad-wrap { flex: 1; background: white; border-radius: 12px; border: 2px dashed #9ca3af; position: relative; display: flex; flex-direction: column; }
+        canvas { flex: 1; width: 100%; touch-action: none; }
+        .clear-btn { position: absolute; top: 6px; right: 6px; padding: 5px 10px; background: #ef4444; color: white; border: none; border-radius: 6px; font-size: 13px; }
+
+        /* 右側：作答鍵盤與沙堡技能 */
+        .right-zone { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+        .answer-display { background: white; font-size: 26px; padding: 10px; text-align: right; border-radius: 10px; border: 2px solid #374151; min-height: 52px; }
+        .numpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; flex: 1; }
+        .numpad button { font-size: 22px; border-radius: 10px; border: none; background: #e5e7eb; font-weight: bold; }
+        .numpad button:active { background: #9ca3af; }
+        .submit-btn { background: #16a34a !important; color: white; grid-column: span 3; font-size: 22px; }
+
+        .action-panel { background: #fffbeb; padding: 8px; border-radius: 12px; border: 2px solid #f59e0b; display: flex; gap: 6px; }
+        .action-panel button { flex: 1; padding: 10px 4px; font-size: 14px; font-weight: bold; border: none; border-radius: 8px; color: white; }
+
+        #sandstormOverlay { display: none; position: fixed; inset: 0; background: rgba(217, 119, 6, 0.92); z-index: 50; align-items: center; justify-content: center; font-size: 32px; color: white; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div id="teamSelect">
+        <h1>🏰 選擇你的陣營</h1>
+        <button class="team-btn" style="background:#dc2626;" onclick="selectTeam('red')">🔴 加入紅隊</button>
+        <button class="team-btn" style="background:#2563eb;" onclick="selectTeam('blue')">🔵 加入藍隊</button>
+    </div>
+
+    <div id="sandstormOverlay">🌪️ 對手發動沙塵暴！視線遮蔽 3 秒...</div>
+
+    <header>
+        <div id="myTeamLabel">未選擇隊伍</div>
+        <div id="myStats">城堡 HP: 100 | 城牆: 20 | ⚡行動點數(AP): 0</div>
+    </header>
+
+    <main>
+        <div class="left-zone">
+            <div class="question-box" id="questionBox">等待老師派發題目...</div>
+            <div class="bottom-left-row">
+                <!-- 左下角縮小版 Board -->
+                <div class="mini-board" id="miniBoard">
+                    <div class="mini-board-title">🏰 即時戰況</div>
+                    <div class="mini-teams">
+                        <div class="mini-team" id="miniRedBox">
+                            <div class="mini-hp-text" style="color:#dc2626;">紅 <span id="miniRedHp">100</span></div>
+                            <div id="miniRedCastle"></div>
+                        </div>
+                        <div class="mini-team" id="miniBlueBox">
+                            <div class="mini-hp-text" style="color:#2563eb;">藍 <span id="miniBlueHp">100</span></div>
+                            <div id="miniBlueCastle"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 手寫草稿紙 -->
+                <div class="scratchpad-wrap">
+                    <button class="clear-btn" onclick="clearCanvas()">清除草稿</button>
+                    <canvas id="sketchpad"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <div class="right-zone">
+            <div class="answer-display" id="ansDisplay"></div>
+            <div id="choiceContainer" style="display:none; flex-direction:column; gap:8px;"></div>
+
+            <div class="numpad" id="numpad">
+                <button onclick="pressKey('7')">7</button><button onclick="pressKey('8')">8</button><button onclick="pressKey('9')">9</button>
+                <button onclick="pressKey('4')">4</button><button onclick="pressKey('5')">5</button><button onclick="pressKey('6')">6</button>
+                <button onclick="pressKey('1')">1</button><button onclick="pressKey('2')">2</button><button onclick="pressKey('3')">3</button>
+                <button onclick="pressKey('-')">-</button><button onclick="pressKey('0')">0</button><button onclick="pressKey('/')">/</button>
+                <button onclick="pressKey('.')">.</button><button onclick="backspace()">⌫</button><button onclick="clearAns()">C</button>
+                <button class="submit-btn" onclick="submitAns()">✅ 送出答案搶點數</button>
+            </div>
+
+            <div class="action-panel">
+                <button style="background:#dc2626;" onclick="doAction('attack')">💣 投石攻擊<br>(1 AP)</button>
+                <button style="background:#2563eb;" onclick="doAction('build')">🧱 加固城牆<br>(1 AP)</button>
+                <button style="background:#d97706;" onclick="doAction('sandstorm')">🌪️ 沙塵暴干擾<br>(2 AP)</button>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        const socket = io();
+        let myTeam = '';
+        let currentAns = '';
+
+        function selectTeam(team) {
+            myTeam = team;
+            document.getElementById('teamSelect').style.display = 'none';
+            document.getElementById('myTeamLabel').innerText = team === 'red' ? '🔴 紅隊沙堡' : '🔵 藍隊沙堡';
+            socket.emit('joinTeam', team);
+        }
+
+        // 迷你沙堡繪製
+        function renderMiniCastleSVG(hp, wall, color) {
+            const wallH = Math.min(26, Math.max(0, wall * 0.6));
+            const wallY = 70 - wallH;
+            return `
+            <svg class="mini-castle-svg" viewBox="0 0 100 78">
+                <ellipse cx="50" cy="72" rx="44" ry="5" fill="#d97706" />
+                ${hp === 0
+                    ? `<path d="M18 72 Q50 52 82 72 Z" fill="#f59e0b" />`
+                    : `
+                        <rect x="30" y="32" width="40" height="40" fill="#fcd34d" stroke="#b45309" stroke-width="2"/>
+                        ${hp > 70 ? `
+                            <rect x="16" y="38" width="14" height="34" fill="#fbbf24" stroke="#b45309" stroke-width="2"/>
+                            <polygon points="14,38 23,24 32,38" fill="${color}"/>
+                            <rect x="70" y="38" width="14" height="34" fill="#fbbf24" stroke="#b45309" stroke-width="2"/>
+                            <polygon points="68,38 77,24 86,38" fill="${color}"/>
+                        ` : ''}
+                        <polygon points="50,14 62,32 38,32" fill="${color}"/>
+                        ${wall > 0 ? `<rect x="12" y="${wallY}" width="76" height="${wallH}" rx="2" fill="rgba(120,113,108,0.85)" stroke="#44403c" stroke-width="1.5"/>` : ''}
+                    `
+                }
+            </svg>`;
+        }
+
+        // 草稿紙初始化
+        const canvas = document.getElementById('sketchpad');
+        const ctx = canvas.getContext('2d');
+        let drawing = false;
+
+        function resizeCanvas() {
+            canvas.width = canvas.parentElement.clientWidth;
+            canvas.height = canvas.parentElement.clientHeight;
+            ctx.lineWidth = 3;
+            ctx.lineCap = 'round';
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        canvas.addEventListener('pointerdown', (e) => { drawing = true; ctx.beginPath(); ctx.moveTo(e.offsetX, e.offsetY); });
+        canvas.addEventListener('pointermove', (e) => { if (drawing) { ctx.lineTo(e.offsetX, e.offsetY); ctx.stroke(); } });
+        canvas.addEventListener('pointerup', () => drawing = false);
+        function clearCanvas() { ctx.clearRect(0, 0, canvas.width, canvas.height); }
+
+        function pressKey(k) { currentAns += k; document.getElementById('ansDisplay').innerText = currentAns; }
+        function backspace() { currentAns = currentAns.slice(0, -1); document.getElementById('ansDisplay').innerText = currentAns; }
+        function clearAns() { currentAns = ''; document.getElementById('ansDisplay').innerText = ''; }
+
+        socket.on('newQuestion', (q) => {
+            clearAns();
+            clearCanvas();
+            let html = `<div>${q.text}</div>`;
+            if (q.image) html += `<img src="${q.image}" style="max-height:110px; margin-top:6px;">`;
+            document.getElementById('questionBox').innerHTML = html;
+            MathJax.typesetPromise();
+
+            if (q.type === 'choice') {
+                document.getElementById('numpad').style.display = 'none';
+                const cBox = document.getElementById('choiceContainer');
+                cBox.style.display = 'flex';
+                cBox.innerHTML = q.options.map(opt => `<button style="padding:14px; font-size:20px;" onclick="selectChoice('${opt}')">${opt}</button>`).join('');
+            } else {
+                document.getElementById('numpad').style.display = 'grid';
+                document.getElementById('choiceContainer').style.display = 'none';
+            }
+        });
+
+        function selectChoice(opt) {
+            currentAns = opt;
+            document.getElementById('ansDisplay').innerText = opt;
+            submitAns();
+        }
+
+        function submitAns() {
+            const sketchData = canvas.toDataURL('image/png');
+            socket.emit('submitAnswer', { team: myTeam, answer: currentAns, sketchData });
+        }
+
+        socket.on('answerResult', ({ correct, earnedAP, elapsedTime }) => {
+            if (correct) {
+                alert(`🎉 答對了！(耗時 ${elapsedTime} 秒)\n獲得 ${earnedAP} 點行動點數，快點擊下方技能攻防！`);
+            } else {
+                alert('❌ 答案不正確，請重新計算！');
+                clearAns();
+            }
+        });
+
+        socket.on('waitingManualGrade', ({ elapsedTime }) => {
+            alert(`⏳ 已送出作答！(耗時 ${elapsedTime} 秒)\n等待老師批改中...`);
+        });
+
+        function doAction(action) {
+            socket.emit('castleAction', { team: myTeam, action });
+        }
+
+        socket.on('triggerSandstorm', ({ target }) => {
+            if (target === myTeam) {
+                const overlay = document.getElementById('sandstormOverlay');
+                overlay.style.display = 'flex';
+                setTimeout(() => overlay.style.display = 'none', 3000);
+            }
+        });
+
+        socket.on('actionAnimation', ({ team, action }) => {
+            if (action === 'attack') {
+                const enemy = team === 'red' ? 'blue' : 'red';
+                const box = document.getElementById(enemy === 'red' ? 'miniRedBox' : 'miniBlueBox');
+                box.classList.remove('mini-shake');
+                void box.offsetWidth;
+                box.classList.add('mini-shake');
+            }
+        });
+
+        socket.on('syncState', (state) => {
+            document.getElementById('miniRedHp').innerText = state.red.hp;
+            document.getElementById('miniBlueHp').innerText = state.blue.hp;
+            document.getElementById('miniRedCastle').innerHTML = renderMiniCastleSVG(state.red.hp, state.red.wall, '#dc2626');
+            document.getElementById('miniBlueCastle').innerHTML = renderMiniCastleSVG(state.blue.hp, state.blue.wall, '#2563eb');
+
+            if (!myTeam) return;
+            const me = state[myTeam];
+            document.getElementById('myStats').innerText = `城堡 HP: ${me.hp} | 城牆: ${me.wall} | ⚡行動點數(AP): ${me.ap}`;
+        });
+    </script>
+</body>
+</html>

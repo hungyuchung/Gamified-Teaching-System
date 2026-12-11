@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>沙子城堡數學對戰 - 戰況大螢幕</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <style>
+        body {
+            margin: 0;
+            font-family: "Microsoft JhengHei", sans-serif;
+            background: linear-gradient(180deg, #38bdf8 0%, #bae6fd 55%, #fde68a 55%, #f59e0b 100%);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 24px;
+            box-sizing: border-box;
+            overflow: hidden;
+            position: relative;
+        }
+        .question-banner {
+            background: rgba(255, 255, 255, 0.95);
+            padding: 16px 24px;
+            border-radius: 16px;
+            text-align: center;
+            font-size: 30px;
+            font-weight: bold;
+            color: #1e293b;
+            box-shadow: 0 6px 20px rgba(0,0,0,0.12);
+            z-index: 10;
+        }
+        .battlefield {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            height: 75%;
+            padding: 0 40px 20px;
+            position: relative;
+        }
+        .side-panel {
+            width: 38%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            position: relative;
+        }
+        .hud-card {
+            background: rgba(255, 255, 255, 0.9);
+            padding: 12px 20px;
+            border-radius: 14px;
+            width: 100%;
+            max-width: 360px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            margin-bottom: 10px;
+            text-align: center;
+        }
+        .team-title { font-size: 24px; font-weight: bold; margin-bottom: 6px; }
+        .stat-row { display: flex; justify-content: space-around; font-size: 18px; margin-bottom: 8px; }
+        .hp-bar { height: 22px; background: #e2e8f0; border-radius: 11px; overflow: hidden; border: 2px solid #475569; }
+        .hp-fill { height: 100%; transition: width 0.4s ease, background-color 0.4s ease; }
+
+        .castle-stage {
+            width: 300px;
+            height: 260px;
+            position: relative;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+        }
+        svg.castle-svg { width: 100%; height: 100%; overflow: visible; }
+
+        /* 受擊震動動畫 */
+        @keyframes shakeHit {
+            0%, 100% { transform: translateX(0); }
+            20% { transform: translateX(-14px) rotate(-2deg); }
+            40% { transform: translateX(14px) rotate(2deg); }
+            60% { transform: translateX(-10px); }
+            80% { transform: translateX(10px); }
+        }
+        .hit-shake { animation: shakeHit 0.45s ease; }
+
+        /* 投石飛行動畫 */
+        .boulder {
+            position: fixed;
+            width: 36px;
+            height: 36px;
+            background: radial-gradient(circle at 30% 30%, #78716c, #292524);
+            border: 3px solid #f97316;
+            border-radius: 50%;
+            box-shadow: 0 0 18px #f97316;
+            z-index: 50;
+            pointer-events: none;
+            display: none;
+        }
+
+        /* 沙塵暴特效 */
+        .sandstorm-effect {
+            position: absolute;
+            inset: 0;
+            background: radial-gradient(circle, rgba(217,119,6,0.75) 0%, rgba(245,158,11,0.2) 70%, transparent 100%);
+            border-radius: 20px;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            font-size: 32px;
+            font-weight: bold;
+            color: #fff;
+            text-shadow: 0 2px 6px rgba(0,0,0,0.5);
+            animation: spinStorm 1.2s linear infinite;
+            z-index: 20;
+        }
+        @keyframes spinStorm {
+            0% { transform: scale(0.95) rotate(0deg); }
+            50% { transform: scale(1.05) rotate(3deg); }
+            100% { transform: scale(0.95) rotate(0deg); }
+        }
+
+        .vs-badge {
+            font-size: 54px;
+            font-weight: 900;
+            color: #b45309;
+            text-shadow: 2px 2px 0 #fff;
+            margin-bottom: 110px;
+        }
+    </style>
+</head>
+<body>
+    <div class="question-banner" id="boardQ">🏰 沙子城堡數學攻防戰 — 準備開始！</div>
+    <div class="boulder" id="boulder"></div>
+
+    <div class="battlefield">
+        <!-- 紅隊 -->
+        <div class="side-panel" id="redPanel">
+            <div class="sandstorm-effect" id="redStorm">🌪️ 沙塵暴襲擊！</div>
+            <div class="hud-card" style="border: 3px solid #dc2626;">
+                <div class="team-title" style="color:#dc2626;">🔴 紅隊沙堡</div>
+                <div class="stat-row">
+                    <span>❤️ 血量: <strong id="redHp">100</strong></span>
+                    <span>🧱 城牆: <strong id="redWall">20</strong></span>
+                    <span>⚡ AP: <strong id="redAp">0</strong></span>
+                </div>
+                <div class="hp-bar"><div id="redHpBar" class="hp-fill" style="width:100%; background:#dc2626;"></div></div>
+            </div>
+            <div class="castle-stage" id="redStage"></div>
+        </div>
+
+        <div class="vs-badge">VS</div>
+
+        <!-- 藍隊 -->
+        <div class="side-panel" id="bluePanel">
+            <div class="sandstorm-effect" id="blueStorm">🌪️ 沙塵暴襲擊！</div>
+            <div class="hud-card" style="border: 3px solid #2563eb;">
+                <div class="team-title" style="color:#2563eb;">🔵 藍隊沙堡</div>
+                <div class="stat-row">
+                    <span>❤️ 血量: <strong id="blueHp">100</strong></span>
+                    <span>🧱 城牆: <strong id="blueWall">20</strong></span>
+                    <span>⚡ AP: <strong id="blueAp">0</strong></span>
+                </div>
+                <div class="hp-bar"><div id="blueHpBar" class="hp-fill" style="width:100%; background:#2563eb;"></div></div>
+            </div>
+            <div class="castle-stage" id="blueStage"></div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+
+        // 繪製隨血量與城牆變化的沙堡 SVG
+        function renderCastleSVG(hp, wall, teamColor) {
+            const wallHeight = Math.min(90, Math.max(0, wall * 2.2));
+            const wallY = 225 - wallHeight;
+
+            // 血量分階段外觀：>70 完整、40~70 側塔受損、<40 主堡殘破、0 僅剩沙堆
+            const showTowers = hp > 70;
+            const showMainKeep = hp > 35;
+            const showRubble = hp > 0 && hp <= 35;
+
+            return `
+            <svg class="castle-svg" viewBox="0 0 260 240">
+                <!-- 沙丘底座 -->
+                <ellipse cx="130" cy="228" rx="120" ry="14" fill="#d97706" />
+
+                ${hp === 0 ? `
+                    <!-- 倒塌沙堆 -->
+                    <path d="M40 228 Q130 185 220 228 Z" fill="#f59e0b" />
+                    <text x="130" y="218" text-anchor="middle" fill="#78350f" font-size="16" font-weight="bold">沙堡已崩塌</text>
+                ` : ''}
+
+                ${showRubble ? `
+                    <!-- 低血量殘破主體 -->
+                    <polygon points="75,225 90,150 130,165 165,145 185,225" fill="#fbbf24" stroke="#b45309" stroke-width="3"/>
+                ` : ''}
+
+                ${showMainKeep ? `
+                    <!-- 中央主堡 -->
+                    <rect x="85" y="110" width="90" height="115" fill="#fcd34d" stroke="#b45309" stroke-width="3"/>
+                    <!-- 城門 -->
+                    <path d="M115 225 L115 185 A15 15 0 0 1 145 185 L145 225 Z" fill="#78350f"/>
+                    <!-- 旗幟 -->
+                    <line x1="130" y1="110" x2="130" y2="65" stroke="#78350f" stroke-width="4"/>
+                    <polygon points="130,65 168,78 130,92" fill="${teamColor}"/>
+                ` : ''}
+
+                ${showTowers ? `
+                    <!-- 左右尖塔 -->
+                    <rect x="50" y="125" width="35" height="100" fill="#fbbf24" stroke="#b45309" stroke-width="3"/>
+                    <polygon points="45,125 67.5,85 90,125" fill="${teamColor}"/>
+
+                    <rect x="175" y="125" width="35" height="100" fill="#fbbf24" stroke="#b45309" stroke-width="3"/>
+                    <polygon points="170,125 192.5,85 215,125" fill="${teamColor}"/>
+                ` : ''}
+
+                <!-- 城牆護盾層 -->
+                ${wall > 0 ? `
+                    <rect x="35" y="${wallY}" width="190" height="${wallHeight}" rx="6"
+                          fill="rgba(120, 113, 108, 0.85)" stroke="#44403c" stroke-width="3"/>
+                    <text x="130" y="${wallY + wallHeight / 2 + 6}" text-anchor="middle"
+                          fill="#ffffff" font-size="15" font-weight="bold">城牆 ${wall}</text>
+                ` : ''}
+            </svg>`;
+        }
+
+        // 投石拋物線動畫
+        function launchBoulder(fromTeam, toTeam) {
+            const boulder = document.getElementById('boulder');
+            const fromEl = document.getElementById(fromTeam + 'Stage').getBoundingClientRect();
+            const toEl = document.getElementById(toTeam + 'Stage').getBoundingClientRect();
+            const targetPanel = document.getElementById(toTeam + 'Panel');
+
+            const startX = fromEl.left + fromEl.width / 2;
+            const startY = fromEl.top + 60;
+            const endX = toEl.left + toEl.width / 2;
+            const endY = toEl.top + 80;
+
+            boulder.style.display = 'block';
+            const duration = 600;
+            const startTime = performance.now();
+
+            function step(now) {
+                const t = Math.min(1, (now - startTime) / duration);
+                const x = startX + (endX - startX) * t;
+                // 拋物線高度偏移
+                const arc = -160 * 4 * t * (1 - t);
+                const y = startY + (endY - startY) * t + arc;
+
+                boulder.style.left = (x - 18) + 'px';
+                boulder.style.top = (y - 18) + 'px';
+
+                if (t < 1) {
+                    requestAnimationFrame(step);
+                } else {
+                    boulder.style.display = 'none';
+                    targetPanel.classList.remove('hit-shake');
+                    void targetPanel.offsetWidth; // 觸發重繪
+                    targetPanel.classList.add('hit-shake');
+                }
+            }
+            requestAnimationFrame(step);
+        }
+
+        socket.on('newQuestion', (q) => {
+            document.getElementById('boardQ').innerHTML = `目前題目：${q.text}`;
+            MathJax.typesetPromise();
+        });
+
+        socket.on('actionAnimation', ({ team, action }) => {
+            const enemy = team === 'red' ? 'blue' : 'red';
+            if (action === 'attack') {
+                launchBoulder(team, enemy);
+            } else if (action === 'sandstorm') {
+                const storm = document.getElementById(enemy + 'Storm');
+                storm.style.display = 'flex';
+                setTimeout(() => { storm.style.display = 'none'; }, 3000);
+            }
+        });
+
+        socket.on('syncState', (state) => {
+            ['red', 'blue'].forEach(t => {
+                const d = state[t];
+                const color = t === 'red' ? '#dc2626' : '#2563eb';
+                document.getElementById(t + 'Hp').innerText = d.hp;
+                document.getElementById(t + 'HpBar').style.width = d.hp + '%';
+                document.getElementById(t + 'Wall').innerText = d.wall;
+                document.getElementById(t + 'Ap').innerText = d.ap;
+                document.getElementById(t + 'Stage').innerHTML = renderCastleSVG(d.hp, d.wall, color);
+            });
+        });
+    </script>
+</body>
+</html>

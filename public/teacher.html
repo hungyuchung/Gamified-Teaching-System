@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>老師控場與出題區</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <style>
+        body { font-family: sans-serif; display: flex; gap: 20px; padding: 20px; background: #f4f6f9; }
+        .panel { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); flex: 1; }
+        input, select, textarea { width: 100%; margin: 8px 0; padding: 8px; box-sizing: border-box; }
+        button { padding: 10px 15px; cursor: pointer; background: #2563eb; color: white; border: none; border-radius: 5px; }
+        .q-item { border: 1px solid #ddd; padding: 10px; margin-bottom: 10px; border-radius: 6px; }
+        .sketch-preview { max-width: 200px; border: 1px solid #ccc; display: block; margin-top: 5px; }
+    </style>
+</head>
+<body>
+    <!-- 左側：新增題目 -->
+    <div class="panel">
+        <h2>➕ 新增數學題目</h2>
+        <form id="qForm">
+            <label>題型設定：</label>
+            <select id="qType" onchange="toggleFields()">
+                <option value="input">簡答輸入題 (自動批改數字/分數)</option>
+                <option value="choice">四選一選擇題 (自動批改)</option>
+                <option value="manual">老師手動批改 (記錄時間 + 觀看學生草稿)</option>
+            </select>
+
+            <label>題目內容 (可用 $$包裹LaTeX公式$$，例：$$\frac{3}{4} + \frac{1}{2}$$ )：</label>
+            <textarea id="qText" rows="3" required></textarea>
+
+            <label>上傳題目圖片 (幾何圖形/應用題照片，選填)：</label>
+            <input type="file" id="qImage" accept="image/*">
+
+            <div id="choiceFields" style="display:none;">
+                <label>四個選項 (用逗號分隔，例：12, 24, 36, 48)：</label>
+                <input type="text" id="qOptions" placeholder="選項A, 選項B, 選項C, 選項D">
+            </div>
+
+            <div id="answerField">
+                <label>標準答案：</label>
+                <input type="text" id="qAnswer" placeholder="請輸入精確答案">
+            </div>
+
+            <button type="submit">儲存至題庫</button>
+        </form>
+        <hr>
+        <button onclick="socket.emit('resetGame')" style="background:#dc2626;">🔄 重置雙方的沙堡血量</button>
+    </div>
+
+    <!-- 中間：題庫列表與派題 -->
+    <div class="panel">
+        <h2>📚 題庫列表 (點擊派發至 iPad)</h2>
+        <div id="questionList"></div>
+    </div>
+
+    <!-- 右側：手動批改與即時作答監控 -->
+    <div class="panel">
+        <h2>⏱️ 即時作答與手動批改區</h2>
+        <div id="submissionMonitor">尚未派發題目...</div>
+    </div>
+
+    <script>
+        const socket = io();
+
+        function toggleFields() {
+            const type = document.getElementById('qType').value;
+            document.getElementById('choiceFields').style.display = type === 'choice' ? 'block' : 'none';
+            document.getElementById('answerField').style.display = type === 'manual' ? 'none' : 'block';
+        }
+
+        // 送出新題目
+        document.getElementById('qForm').onsubmit = async (e) => {
+            e.preventDefault();
+            const formData = new FormData();
+            formData.append('type', document.getElementById('qType').value);
+            formData.append('text', document.getElementById('qText').value);
+            formData.append('answer', document.getElementById('qAnswer').value);
+            const opts = document.getElementById('qOptions').value.split(',').map(s => s.trim()).filter(Boolean);
+            formData.append('options', JSON.stringify(opts));
+            if (document.getElementById('qImage').files[0]) {
+                formData.append('image', document.getElementById('qImage').files[0]);
+            }
+
+            await fetch('/api/questions', { method: 'POST', body: formData });
+            document.getElementById('qForm').reset();
+            loadQuestions();
+        };
+
+        // 載入題庫
+        async function loadQuestions() {
+            const res = await fetch('/api/questions');
+            const list = await res.json();
+            const container = document.getElementById('questionList');
+            container.innerHTML = list.map(q => `
+                <div class="q-item">
+                    <strong>[${q.type === 'manual' ? '手動批改' : q.type === 'choice' ? '選擇題' : '簡答題'}]</strong>
+                    <div>${q.text}</div>
+                    ${q.image ? `<img src="${q.image}" style="max-height:80px;">` : ''}
+                    <div style="margin-top:8px;">
+                        <button onclick="pushQ(${q.id})">🚀 派發此題開始搶答</button>
+                    </div>
+                </div>
+            `).join('');
+            MathJax.typesetPromise();
+        }
+
+        function pushQ(id) {
+            document.getElementById('submissionMonitor').innerHTML = '等待學生作答中...';
+            socket.emit('pushQuestion', id);
+        }
+
+        // 接收手動批改題的學生提交
+        socket.on('manualSubmissionReceived', (subs) => {
+            let html = '';
+            for (const team of ['red', 'blue']) {
+                if (subs[team]) {
+                    const s = subs[team];
+                    const teamName = team === 'red' ? '🔴 紅隊' : '🔵 藍隊';
+                    html += `
+                        <div class="q-item">
+                            <h3>${teamName} (耗時：${s.elapsedTime} 秒)</h3>
+                            <p>輸入答案：<strong>${s.answer || '(無文字)'}</strong></p>
+                            ${s.sketchData ? `<img src="${s.sketchData}" class="sketch-preview">` : ''}
+                            <div style="margin-top:10px;">
+                                <button onclick="grade('${team}', 2)" style="background:#16a34a;">✅ 先答對 (+2 AP)</button>
+                                <button onclick="grade('${team}', 1)" style="background:#ca8a04;">✅ 後答對 (+1 AP)</button>
+                            </div>
+                        </div>
+                    `;
+                }
+            }
+            document.getElementById('submissionMonitor').innerHTML = html;
+        });
+
+        function grade(team, ap) {
+            socket.emit('manualGrade', { team, earnedAP: ap });
+            alert(`已發放 ${ap} 點行動點數給 ${team === 'red' ? '紅隊' : '藍隊'}！`);
+        }
+
+        loadQuestions();
+    </script>
+</body>
+</html>
