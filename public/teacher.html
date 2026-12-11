@@ -45,6 +45,14 @@
             <button type="submit">儲存至題庫</button>
         </form>
         <hr>
+        <h3>⚙️ 遊戲設定</h3>
+        <label>答錯冷卻秒數（學生答錯後，送出按鈕鎖定的秒數）：</label>
+        <div style="display:flex; gap:8px; align-items:center;">
+            <input type="number" id="cooldownInput" min="0" max="120" value="5" style="width:100px;">
+            <button onclick="saveCooldown()">套用</button>
+            <span id="cooldownNow" style="color:#555;"></span>
+        </div>
+        <hr>
         <button onclick="socket.emit('resetGame')" style="background:#dc2626;">🔄 重置雙方的沙堡血量</button>
     </div>
 
@@ -102,7 +110,7 @@
                     </div>
                 </div>
             `).join('');
-            MathJax.typesetPromise();
+            window.MathJax?.typesetPromise?.(); // MathJax 載入失敗(例如沒網路)時不影響作答
         }
 
         function pushQ(id) {
@@ -114,7 +122,7 @@
         socket.on('manualSubmissionReceived', (subs) => {
             let html = '';
             for (const team of ['red', 'blue']) {
-                if (subs[team]) {
+                if (subs[team] && subs[team].sketchData !== undefined) {
                     const s = subs[team];
                     const teamName = team === 'red' ? '🔴 紅隊' : '🔵 藍隊';
                     html += `
@@ -122,23 +130,36 @@
                             <h3>${teamName} (耗時：${s.elapsedTime} 秒)</h3>
                             <p>輸入答案：<strong>${s.answer || '(無文字)'}</strong></p>
                             ${s.sketchData ? `<img src="${s.sketchData}" class="sketch-preview">` : ''}
-                            <div style="margin-top:10px;">
+                            ${s.pending ? `
+                            <div style="margin-top:10px; display:flex; gap:6px; flex-wrap:wrap;">
                                 <button onclick="grade('${team}', 2)" style="background:#16a34a;">✅ 先答對 (+2 AP)</button>
                                 <button onclick="grade('${team}', 1)" style="background:#ca8a04;">✅ 後答對 (+1 AP)</button>
-                            </div>
+                                <button onclick="grade('${team}', 0)" style="background:#dc2626;">❌ 答錯 (冷卻後重答)</button>
+                            </div>` : `<p style="color:#16a34a; font-weight:bold;">已批改：答對</p>`}
                         </div>
                     `;
                 }
             }
-            document.getElementById('submissionMonitor').innerHTML = html;
+            document.getElementById('submissionMonitor').innerHTML = html || '等待學生作答中...';
         });
 
         function grade(team, ap) {
             socket.emit('manualGrade', { team, earnedAP: ap });
-            alert(`已發放 ${ap} 點行動點數給 ${team === 'red' ? '紅隊' : '藍隊'}！`);
         }
+
+        function saveCooldown() {
+            socket.emit('setCooldown', Number(document.getElementById('cooldownInput').value));
+        }
+
+        let cooldownSynced = false;
+        socket.on('syncState', (state) => {
+            const sec = state.settings?.wrongCooldown;
+            if (sec === undefined) return;
+            document.getElementById('cooldownNow').innerText = `目前：${sec} 秒`;
+            if (!cooldownSynced) { document.getElementById('cooldownInput').value = sec; cooldownSynced = true; }
+        });
 
         loadQuestions();
     </script>
 </body>
-</html>
+</html>
