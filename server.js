@@ -12,18 +12,29 @@ const io = new Server(server, { maxHttpBufferSize: 5e6 }); // 允許傳輸手寫
 app.use(express.static('public'));
 app.use(express.json());
 
-// 設定圖片上傳儲存位置
+// 設定圖片上傳儲存位置 (資料夾不存在時自動建立)
+const UPLOAD_DIR = path.join(__dirname, 'public', 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const storage = multer.diskStorage({
-    destination: (req, file, cb) => cb(null, 'public/uploads/'),
+    destination: (req, file, cb) => cb(null, UPLOAD_DIR),
     filename: (req, file, cb) => cb(null, Date.now() + path.extname(file.originalname))
 });
 const upload = multer({ storage });
 
-// 讀取或初始化本地題庫
+// 刪除題目用過的圖片檔 (只刪 /uploads/ 底下的檔案)
+function removeUploadedImage(imageUrl) {
+    if (!imageUrl || !imageUrl.startsWith('/uploads/')) return;
+    const file = path.join(UPLOAD_DIR, path.basename(imageUrl));
+    fs.unlink(file, () => {});
+}
+
+// ===== 題庫 =====
 const DB_FILE = 'questions.json';
+const DEFAULT_BANK = '未分類';
 let questions = fs.existsSync(DB_FILE) ? JSON.parse(fs.readFileSync(DB_FILE)) : [
     {
         id: 1,
+        bank: DEFAULT_BANK,
         type: 'input',
         text: '計算：$$3x + 5 = 20$$，請問 $$x$$ 是多少？',
         options: [],
@@ -31,9 +42,29 @@ let questions = fs.existsSync(DB_FILE) ? JSON.parse(fs.readFileSync(DB_FILE)) : 
         image: ''
     }
 ];
+// 舊題目沒有題庫標籤時，歸入「未分類」
+questions.forEach(q => { if (!q.bank) q.bank = DEFAULT_BANK; });
 
 function saveQuestions() {
     fs.writeFileSync(DB_FILE, JSON.stringify(questions, null, 2));
+}
+
+// 從表單資料整理出題目欄位
+function questionFromBody(body) {
+    let options = [];
+    try { options = body.options ? JSON.parse(body.options) : []; } catch { options = []; }
+    return {
+        bank: (body.bank || '').trim() || DEFAULT_BANK,
+        type: ['choice', 'input', 'manual'].includes(body.type) ? body.type : 'input',
+        text: body.text || '',
+        options: Array.isArray(options) ? options.map(String) : [],
+        answer: body.answer || ''
+    };
+}
+
+function questionsChanged() {
+    saveQuestions();
+    io.emit('questionsUpdated', questions);
 }
 
 // API: 取得題庫
@@ -43,38 +74,148 @@ app.get('/api/questions', (req, res) => res.json(questions));
 app.post('/api/questions', upload.single('image'), (req, res) => {
     const newQ = {
         id: Date.now(),
-        type: req.body.type, // 'choice', 'input', 'manual'
-        text: req.body.text,
-        options: req.body.options ? JSON.parse(req.body.options) : [],
-        answer: req.body.answer || '',
+        ...questionFromBody(req.body),
         image: req.file ? `/uploads/${req.file.filename}` : ''
     };
     questions.push(newQ);
-    saveQuestions();
-    io.emit('questionsUpdated', questions);
+    questionsChanged();
     res.json({ success: true, question: newQ });
 });
 
+// API: 編輯題目（可換圖或移除圖片）
+app.put('/api/questions/:id', upload.single('image'), (req, res) => {
+    const q = questions.find(item => item.id == req.params.id);
+    if (!q) return res.status(404).json({ success: false, message: '找不到題目' });
+
+    Object.assign(q, questionFromBody(req.body));
+    if (req.file) {
+        removeUploadedImage(q.image);
+        q.image = `/uploads/${req.file.filename}`;
+    } else if (req.body.removeImage === 'true') {
+        removeUploadedImage(q.image);
+        q.image = '';
+    }
+    questionsChanged();
+    res.json({ success: true, question: q });
+});
+
+// API: 刪除題目
+app.delete('/api/questions/:id', (req, res) => {
+    const idx = questions.findIndex(item => item.id == req.params.id);
+    if (idx === -1) return res.status(404).json({ success: false, message: '找不到題目' });
+    const [removed] = questions.splice(idx, 1);
+    removeUploadedImage(removed.image);
+    questionsChanged();
+    res.json({ success: true });
+});
+
+// ===== 遊戲設定 (存在 settings.json，重開伺服器也會保留) =====
+const SETTINGS_FILE = 'settings.json';
+const DEFAULT_SETTINGS = {
+    wrongCooldown: 5,   // 答錯冷卻秒數
+    maxHp: 100,         // 城堡 HP 上限 (重置後從上限開始)
+    maxWall: 100,       // 城牆 SHD 上限
+    maxAp: 10,          // 行動點數 AP 上限
+    hideCorrectOnBoard: true // 大螢幕：答對 / 待批改的答案先隱藏，雙方都答對後才公開
+};
+const START_WALL = 20;  // 開局城牆值 (不超過城牆上限)
+const ATTACK_DAMAGE = 20;
+const BUILD_AMOUNT = 15;
+
+let settings = { ...DEFAULT_SETTINGS };
+if (fs.existsSync(SETTINGS_FILE)) {
+    try { settings = { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(SETTINGS_FILE)) }; } catch {}
+}
+function saveSettings() {
+    fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
+}
+
+function freshTeam(connected = false) {
+    return { hp: settings.maxHp, wall: Math.min(START_WALL, settings.maxWall), ap: 0, connected };
+}
+
 // 遊戲狀態管理
 let gameState = {
-    red: { hp: 100, wall: 20, ap: 0, connected: false },
-    blue: { hp: 100, wall: 20, ap: 0, connected: false },
+    red: freshTeam(),
+    blue: freshTeam(),
     currentQuestion: null,
     questionStartTime: 0,
-    submissions: {}, // 記錄各隊作答時間與內容
+    submissions: {}, // 記錄各隊作答狀態 (含手繪圖片，只傳給老師端)
     cooldownUntil: { red: 0, blue: 0 }, // 各隊答錯後的冷卻結束時間 (ms)
-    settings: { wrongCooldown: 5 } // 答錯冷卻秒數 (老師端可調整)
+    lastShown: {} // 各隊最近一次送出的內容 (給大螢幕顯示)
 };
+
+// 廣播給所有人的狀態：不含手繪圖片，避免拖慢學生 iPad
+function publicState() {
+    return {
+        red: gameState.red,
+        blue: gameState.blue,
+        currentQuestion: gameState.currentQuestion,
+        settings
+    };
+}
+function broadcastState() {
+    io.emit('syncState', publicState());
+}
+
+// 大螢幕上要顯示的雙方送出內容
+function boardView() {
+    const bothCorrect = ['red', 'blue'].every(t => gameState.lastShown[t]?.status === 'correct');
+    const view = {};
+    for (const team of ['red', 'blue']) {
+        const s = gameState.lastShown[team];
+        if (!s) continue;
+        const hidden = settings.hideCorrectOnBoard && s.status !== 'wrong' && !bothCorrect;
+        view[team] = hidden
+            ? { status: s.status, elapsedTime: s.elapsedTime, hidden: true }
+            : { ...s, hidden: false };
+    }
+    return view;
+}
+function broadcastBoard() {
+    io.to('board').emit('boardSubmissions', boardView());
+}
+function showOnBoard(team, data) {
+    gameState.lastShown[team] = data;
+    broadcastBoard();
+}
+
+function sendManualSubs(target = io.to('teacher')) {
+    target.emit('manualSubmissionReceived', gameState.submissions);
+}
+
+// 加 AP，不超過上限；回傳實際增加的點數
+function addAp(team, amount) {
+    const before = gameState[team].ap;
+    gameState[team].ap = Math.min(settings.maxAp, before + amount);
+    return gameState[team].ap - before;
+}
 
 // 讓某隊進入答錯冷卻，並通知該隊所有裝置
 function startCooldown(team, elapsedTime) {
-    const seconds = Number(gameState.settings.wrongCooldown) || 0;
+    const seconds = Number(settings.wrongCooldown) || 0;
     gameState.cooldownUntil[team] = Date.now() + seconds * 1000;
     io.to(team).emit('answerResult', { correct: false, elapsedTime, cooldown: seconds });
 }
 
+// 學生重新連線 / 晚加入時，補送目前題目與作答狀態
+function sendTeamStatus(socket, team) {
+    if (!gameState.currentQuestion) return;
+    socket.emit('newQuestion', gameState.currentQuestion);
+    const sub = gameState.submissions[team];
+    const remainMs = gameState.cooldownUntil[team] - Date.now();
+    if (sub?.isCorrect) socket.emit('teamStatus', 'done');
+    else if (sub?.pending) socket.emit('teamStatus', 'waiting');
+    else if (remainMs > 0) socket.emit('cooldownActive', { remaining: Math.ceil(remainMs / 1000) });
+}
+
+function toInt(v, min, max, fallback) {
+    const n = Math.round(Number(v));
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+}
+
 io.on('connection', (socket) => {
-    socket.emit('syncState', gameState);
+    socket.emit('syncState', publicState());
 
     // 學生選擇隊伍
     socket.on('joinTeam', (team) => {
@@ -82,7 +223,20 @@ io.on('connection', (socket) => {
         socket.team = team;
         socket.join(team); // 同隊多台裝置共用作答狀態
         gameState[team].connected = true;
-        io.emit('syncState', gameState);
+        broadcastState();
+        sendTeamStatus(socket, team);
+    });
+
+    // 老師端 / 大螢幕登記身分，接收專屬資料
+    socket.on('joinRole', (role) => {
+        if (role === 'teacher') {
+            socket.join('teacher');
+            sendManualSubs(socket);
+        } else if (role === 'board') {
+            socket.join('board');
+            if (gameState.currentQuestion) socket.emit('newQuestion', gameState.currentQuestion);
+            socket.emit('boardSubmissions', boardView());
+        }
     });
 
     // 老師派發題目
@@ -93,7 +247,10 @@ io.on('connection', (socket) => {
         gameState.questionStartTime = Date.now();
         gameState.submissions = {};
         gameState.cooldownUntil = { red: 0, blue: 0 };
+        gameState.lastShown = {};
         io.emit('newQuestion', q);
+        broadcastBoard();
+        sendManualSubs();
     });
 
     // 學生送出答案
@@ -124,20 +281,22 @@ io.on('connection', (socket) => {
                 // 判斷是否為第一個答對者
                 const otherTeam = team === 'red' ? 'blue' : 'red';
                 const otherCorrect = gameState.submissions[otherTeam]?.isCorrect;
-                const earnedAP = otherCorrect ? 1 : 2;
+                const earnedAP = addAp(team, otherCorrect ? 1 : 2);
                 gameState.submissions[team] = { team, answer: ans, elapsedTime, isCorrect: true };
-                gameState[team].ap += earnedAP;
-                io.to(team).emit('answerResult', { correct: true, earnedAP, elapsedTime });
-                io.emit('syncState', gameState);
+                io.to(team).emit('answerResult', { correct: true, earnedAP, elapsedTime, apFull: gameState[team].ap >= settings.maxAp });
+                broadcastState();
+                showOnBoard(team, { answer: ans, elapsedTime, status: 'correct' });
             } else {
                 // 答錯：不記錄為已作答，進入冷卻後可再次作答
                 startCooldown(team, elapsedTime);
+                showOnBoard(team, { answer: ans, elapsedTime, status: 'wrong' });
             }
         } else {
             // 手動批改題：即時回傳給老師端顯示時間與草稿
             gameState.submissions[team] = { team, answer: ans, sketchData, elapsedTime, pending: true };
             io.to(team).emit('waitingManualGrade', { elapsedTime });
-            io.emit('manualSubmissionReceived', gameState.submissions);
+            sendManualSubs();
+            showOnBoard(team, { answer: ans, sketchData, elapsedTime, status: 'pending' });
         }
     });
 
@@ -149,69 +308,97 @@ io.on('connection', (socket) => {
 
         if (earnedAP > 0) {
             sub.isCorrect = true;
-            gameState[team].ap += earnedAP;
-            io.to(team).emit('answerResult', { correct: true, earnedAP, elapsedTime: sub.elapsedTime });
-            io.emit('manualResultAnnounced', { team, earnedAP });
-            io.emit('syncState', gameState);
+            const gained = addAp(team, earnedAP);
+            io.to(team).emit('answerResult', { correct: true, earnedAP: gained, elapsedTime: sub.elapsedTime, apFull: gameState[team].ap >= settings.maxAp });
+            io.emit('manualResultAnnounced', { team, earnedAP: gained });
+            broadcastState();
+            if (gameState.lastShown[team]) gameState.lastShown[team].status = 'correct';
         } else {
             delete gameState.submissions[team];
             startCooldown(team, sub.elapsedTime);
+            if (gameState.lastShown[team]) gameState.lastShown[team].status = 'wrong';
         }
+        broadcastBoard();
         io.to(socket.id).emit('gradeConfirmed');
-        io.emit('manualSubmissionReceived', gameState.submissions);
+        sendManualSubs();
     });
 
-    // 老師設定答錯冷卻秒數
-    socket.on('setCooldown', (seconds) => {
-        const n = Math.max(0, Math.min(120, Number(seconds) || 0));
-        gameState.settings.wrongCooldown = n;
-        io.emit('syncState', gameState);
+    // 老師更新遊戲設定
+    socket.on('updateSettings', (next = {}) => {
+        const oldMaxHp = settings.maxHp;
+        settings = {
+            wrongCooldown: toInt(next.wrongCooldown, 0, 120, settings.wrongCooldown),
+            maxHp: toInt(next.maxHp, 1, 9999, settings.maxHp),
+            maxWall: toInt(next.maxWall, 0, 9999, settings.maxWall),
+            maxAp: toInt(next.maxAp, 1, 99, settings.maxAp),
+            hideCorrectOnBoard: next.hideCorrectOnBoard === undefined ? settings.hideCorrectOnBoard : !!next.hideCorrectOnBoard
+        };
+        saveSettings();
+
+        // 目前數值套用新上限：滿血的城堡跟著新上限回滿，其他數值超過上限就降到上限
+        for (const team of ['red', 'blue']) {
+            const t = gameState[team];
+            t.hp = t.hp >= oldMaxHp ? settings.maxHp : Math.min(t.hp, settings.maxHp);
+            t.wall = Math.min(t.wall, settings.maxWall);
+            t.ap = Math.min(t.ap, settings.maxAp);
+        }
+        broadcastState();
+        broadcastBoard();
     });
 
     // 學生消耗 AP 執行沙堡攻防動作
     socket.on('castleAction', ({ team, action }) => {
-        const enemy = team === 'red' ? 'blue' : 'red';
-        if (gameState[team].ap <= 0) return;
+        if (team !== 'red' && team !== 'blue') return;
+        const me = gameState[team];
+        const enemy = gameState[team === 'red' ? 'blue' : 'red'];
+        const enemyName = team === 'red' ? 'blue' : 'red';
 
-        if (action === 'attack' && gameState[team].ap >= 1) {
-            gameState[team].ap -= 1;
-            let dmg = 20;
+        if (action === 'attack' && me.ap >= 1) {
+            me.ap -= 1;
+            let dmg = ATTACK_DAMAGE;
             // 先扣城牆，再扣城堡本體
-            if (gameState[enemy].wall > 0) {
-                const absorb = Math.min(gameState[enemy].wall, dmg);
-                gameState[enemy].wall -= absorb;
+            if (enemy.wall > 0) {
+                const absorb = Math.min(enemy.wall, dmg);
+                enemy.wall -= absorb;
                 dmg -= absorb;
             }
-            gameState[enemy].hp = Math.max(0, gameState[enemy].hp - dmg);
-        } else if (action === 'build' && gameState[team].ap >= 1) {
-            gameState[team].ap -= 1;
-            gameState[team].wall += 15;
-        } else if (action === 'sandstorm' && gameState[team].ap >= 2) {
-            gameState[team].ap -= 2;
-            io.emit('triggerSandstorm', { target: enemy });
+            enemy.hp = Math.max(0, enemy.hp - dmg);
+        } else if (action === 'build' && me.ap >= 1 && me.wall < settings.maxWall) {
+            // 城牆已滿時不能加固
+            me.ap -= 1;
+            me.wall = Math.min(settings.maxWall, me.wall + BUILD_AMOUNT);
+        } else if (action === 'sandstorm' && me.ap >= 2) {
+            me.ap -= 2;
+            io.emit('triggerSandstorm', { target: enemyName });
+        } else {
+            return; // 點數不足或無法執行
         }
 
-        io.emit('syncState', gameState);
+        broadcastState();
         io.emit('actionAnimation', { team, action });
     });
 
-    // 重置遊戲
+    // 重置遊戲 (HP 回到上限、城牆回到開局值、AP 歸零)
     socket.on('resetGame', () => {
-        gameState.red = { hp: 100, wall: 20, ap: 0, connected: gameState.red.connected };
-        gameState.blue = { hp: 100, wall: 20, ap: 0, connected: gameState.blue.connected };
+        gameState.red = freshTeam(gameState.red.connected);
+        gameState.blue = freshTeam(gameState.blue.connected);
         gameState.currentQuestion = null;
         gameState.submissions = {};
         gameState.cooldownUntil = { red: 0, blue: 0 };
-        io.emit('syncState', gameState);
+        gameState.lastShown = {};
+        broadcastState();
+        broadcastBoard();
+        sendManualSubs();
     });
 });
 
 server.listen(3000, '0.0.0.0', () => {
     console.log('====================================');
     console.log('沙子城堡數學對戰伺服器已啟動！');
-    console.log('老師後台：http://localhost:3000/teacher.html');
+    console.log('遊戲設定與控場：http://localhost:3000/teacher.html');
+    console.log('題目管理：http://localhost:3000/questions.html');
     console.log('大螢幕戰況：http://localhost:3000/board.html');
     console.log('學生 iPad 請連線至此電腦的區網 IP:3000');
     console.log('terminal : ipconfig');
     console.log('====================================');
-});
+});

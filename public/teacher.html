@@ -2,164 +2,198 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <title>老師控場與出題區</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>遊戲設定與控場</title>
     <script src="/socket.io/socket.io.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
-    <style>
-        body { font-family: sans-serif; display: flex; gap: 20px; padding: 20px; background: #f4f6f9; }
-        .panel { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); flex: 1; }
-        input, select, textarea { width: 100%; margin: 8px 0; padding: 8px; box-sizing: border-box; }
-        button { padding: 10px 15px; cursor: pointer; background: #2563eb; color: white; border: none; border-radius: 5px; }
-        .q-item { border: 1px solid #ddd; padding: 10px; margin-bottom: 10px; border-radius: 6px; }
-        .sketch-preview { max-width: 200px; border: 1px solid #ccc; display: block; margin-top: 5px; }
-    </style>
+    <link rel="stylesheet" href="/teacher-common.css">
 </head>
 <body>
-    <!-- 左側：新增題目 -->
-    <div class="panel">
-        <h2>➕ 新增數學題目</h2>
-        <form id="qForm">
-            <label>題型設定：</label>
-            <select id="qType" onchange="toggleFields()">
-                <option value="input">簡答輸入題 (自動批改數字/分數)</option>
-                <option value="choice">四選一選擇題 (自動批改)</option>
-                <option value="manual">老師手動批改 (記錄時間 + 觀看學生草稿)</option>
-            </select>
+    <nav class="topnav">
+        <span class="brand">🏰 沙子城堡數學對戰</span>
+        <a href="/teacher.html" class="active">⚙️ 遊戲設定與控場</a>
+        <a href="/questions.html">📚 題目管理</a>
+        <a href="/board.html" target="_blank">📺 開啟大螢幕</a>
+    </nav>
 
-            <label>題目內容 (可用 $$包裹LaTeX公式$$，例：$$\frac{3}{4} + \frac{1}{2}$$ )：</label>
-            <textarea id="qText" rows="3" required></textarea>
+    <main class="cols">
+        <!-- 左：遊戲設定 -->
+        <section class="panel" style="flex: 0 0 320px;">
+            <h2>⚙️ 遊戲設定</h2>
+            <div class="panel-body">
+                <label>答錯冷卻秒數</label>
+                <input type="number" id="setCooldown" min="0" max="120">
+                <p class="hint">學生答錯後，送出按鈕鎖定的秒數（0 = 不冷卻）</p>
 
-            <label>上傳題目圖片 (幾何圖形/應用題照片，選填)：</label>
-            <input type="file" id="qImage" accept="image/*">
+                <label>城堡 HP 上限</label>
+                <input type="number" id="setMaxHp" min="1" max="9999">
+                <p class="hint">重置遊戲後，雙方 HP 從上限開始</p>
 
-            <div id="choiceFields" style="display:none;">
-                <label>四個選項 (用逗號分隔，例：12, 24, 36, 48)：</label>
-                <input type="text" id="qOptions" placeholder="選項A, 選項B, 選項C, 選項D">
+                <label>城牆 SHD 上限</label>
+                <input type="number" id="setMaxWall" min="0" max="9999">
+                <p class="hint">城牆已滿時，學生端「加固城牆」無法使用</p>
+
+                <label>行動點數 AP 上限</label>
+                <input type="number" id="setMaxAp" min="1" max="99">
+                <p class="hint">AP 已滿時，答對也不會再增加</p>
+
+                <label class="check">
+                    <input type="checkbox" id="setHideCorrect">
+                    大螢幕先隱藏「答對 / 待批改」的答案
+                </label>
+                <p class="hint">避免另一隊看大螢幕抄答案；雙方都答對後才公開。答錯的答案一律立即顯示。</p>
+
+                <button onclick="saveSettings()" style="width:100%; margin-top:6px;">💾 套用設定</button>
+                <p id="settingsMsg" class="hint" style="color:#16a34a; min-height:1.2em;"></p>
+
+                <hr>
+                <h3>目前戰況</h3>
+                <div id="liveStats" class="live-stats"></div>
+                <button onclick="resetGame()" class="danger" style="width:100%; margin-top:10px;">🔄 重置遊戲（HP 回滿、AP 歸零）</button>
             </div>
+        </section>
 
-            <div id="answerField">
-                <label>標準答案：</label>
-                <input type="text" id="qAnswer" placeholder="請輸入精確答案">
+        <!-- 中：派題 -->
+        <section class="panel">
+            <h2>🚀 派發題目</h2>
+            <div class="toolbar">
+                <select id="bankFilter"></select>
+                <input type="search" id="searchBox" placeholder="搜尋題目文字..." oninput="renderQuestions()">
             </div>
+            <div class="panel-body" id="questionList"></div>
+        </section>
 
-            <button type="submit">儲存至題庫</button>
-        </form>
-        <hr>
-        <h3>⚙️ 遊戲設定</h3>
-        <label>答錯冷卻秒數（學生答錯後，送出按鈕鎖定的秒數）：</label>
-        <div style="display:flex; gap:8px; align-items:center;">
-            <input type="number" id="cooldownInput" min="0" max="120" value="5" style="width:100px;">
-            <button onclick="saveCooldown()">套用</button>
-            <span id="cooldownNow" style="color:#555;"></span>
-        </div>
-        <hr>
-        <button onclick="socket.emit('resetGame')" style="background:#dc2626;">🔄 重置雙方的沙堡血量</button>
-    </div>
+        <!-- 右：作答監控與手動批改 -->
+        <section class="panel">
+            <h2>⏱️ 即時作答與手動批改</h2>
+            <div class="current-q" id="currentQ">尚未派發題目</div>
+            <div class="panel-body" id="submissionMonitor"></div>
+        </section>
+    </main>
 
-    <!-- 中間：題庫列表與派題 -->
-    <div class="panel">
-        <h2>📚 題庫列表 (點擊派發至 iPad)</h2>
-        <div id="questionList"></div>
-    </div>
-
-    <!-- 右側：手動批改與即時作答監控 -->
-    <div class="panel">
-        <h2>⏱️ 即時作答與手動批改區</h2>
-        <div id="submissionMonitor">尚未派發題目...</div>
-    </div>
-
+    <script src="/teacher-common.js"></script>
     <script>
         const socket = io();
+        socket.emit('joinRole', 'teacher');
+        let allQuestions = [];
+        let currentQid = null;
 
-        function toggleFields() {
-            const type = document.getElementById('qType').value;
-            document.getElementById('choiceFields').style.display = type === 'choice' ? 'block' : 'none';
-            document.getElementById('answerField').style.display = type === 'manual' ? 'none' : 'block';
+        // ===== 設定 =====
+        let settingsLoaded = false;
+        function fillSettings(s) {
+            document.getElementById('setCooldown').value = s.wrongCooldown;
+            document.getElementById('setMaxHp').value = s.maxHp;
+            document.getElementById('setMaxWall').value = s.maxWall;
+            document.getElementById('setMaxAp').value = s.maxAp;
+            document.getElementById('setHideCorrect').checked = s.hideCorrectOnBoard;
+        }
+        function saveSettings() {
+            socket.emit('updateSettings', {
+                wrongCooldown: document.getElementById('setCooldown').value,
+                maxHp: document.getElementById('setMaxHp').value,
+                maxWall: document.getElementById('setMaxWall').value,
+                maxAp: document.getElementById('setMaxAp').value,
+                hideCorrectOnBoard: document.getElementById('setHideCorrect').checked
+            });
+            settingsLoaded = false; // 以伺服器回傳 (已檢查範圍) 的數值重新填入
+            const msg = document.getElementById('settingsMsg');
+            msg.innerText = '✅ 已套用';
+            setTimeout(() => msg.innerText = '', 2000);
+        }
+        function resetGame() {
+            if (confirm('確定要重置遊戲嗎？雙方 HP、城牆、AP 都會回到初始值。')) socket.emit('resetGame');
         }
 
-        // 送出新題目
-        document.getElementById('qForm').onsubmit = async (e) => {
-            e.preventDefault();
-            const formData = new FormData();
-            formData.append('type', document.getElementById('qType').value);
-            formData.append('text', document.getElementById('qText').value);
-            formData.append('answer', document.getElementById('qAnswer').value);
-            const opts = document.getElementById('qOptions').value.split(',').map(s => s.trim()).filter(Boolean);
-            formData.append('options', JSON.stringify(opts));
-            if (document.getElementById('qImage').files[0]) {
-                formData.append('image', document.getElementById('qImage').files[0]);
+        socket.on('syncState', (state) => {
+            if (!settingsLoaded) { fillSettings(state.settings); settingsLoaded = true; }
+            const s = state.settings;
+            document.getElementById('liveStats').innerHTML = ['red', 'blue'].map(t => {
+                const d = state[t];
+                return `<div class="live-team ${t}">
+                    <strong>${t === 'red' ? '紅隊' : '藍隊'}</strong>
+                    <span>HP ${d.hp}/${s.maxHp}</span><span>SHD ${d.wall}/${s.maxWall}</span><span>AP ${d.ap}/${s.maxAp}</span>
+                </div>`;
+            }).join('');
+
+            currentQid = state.currentQuestion?.id ?? null;
+            const cq = document.getElementById('currentQ');
+            if (state.currentQuestion) {
+                cq.innerHTML = `<strong>目前題目：</strong>${state.currentQuestion.text}`;
+            } else {
+                cq.innerText = '尚未派發題目';
             }
+            highlightCurrent();
+            typeset(cq);
+        });
 
-            await fetch('/api/questions', { method: 'POST', body: formData });
-            document.getElementById('qForm').reset();
-            loadQuestions();
-        };
-
-        // 載入題庫
+        // ===== 派題 =====
         async function loadQuestions() {
-            const res = await fetch('/api/questions');
-            const list = await res.json();
-            const container = document.getElementById('questionList');
-            container.innerHTML = list.map(q => `
-                <div class="q-item">
-                    <strong>[${q.type === 'manual' ? '手動批改' : q.type === 'choice' ? '選擇題' : '簡答題'}]</strong>
-                    <div>${q.text}</div>
-                    ${q.image ? `<img src="${q.image}" style="max-height:80px;">` : ''}
-                    <div style="margin-top:8px;">
-                        <button onclick="pushQ(${q.id})">🚀 派發此題開始搶答</button>
-                    </div>
-                </div>
-            `).join('');
-            window.MathJax?.typesetPromise?.(); // MathJax 載入失敗(例如沒網路)時不影響作答
+            allQuestions = await (await fetch('/api/questions')).json();
+            fillBankFilter(document.getElementById('bankFilter'), allQuestions);
+            renderQuestions();
         }
+        socket.on('questionsUpdated', (list) => {
+            allQuestions = list;
+            fillBankFilter(document.getElementById('bankFilter'), allQuestions);
+            renderQuestions();
+        });
 
+        function renderQuestions() {
+            const list = filterQuestions(allQuestions,
+                document.getElementById('bankFilter').value,
+                document.getElementById('searchBox').value);
+            const box = document.getElementById('questionList');
+            box.innerHTML = list.length ? list.map(q => `
+                <div class="q-item" data-id="${q.id}">
+                    <div class="q-tags">${typeTag(q.type)}<span class="tag bank">${escapeHtml(q.bank)}</span></div>
+                    <div class="q-text">${q.text}</div>
+                    ${q.type === 'choice' ? `<div class="q-opts">${q.options.map((o, i) => `<span>${String.fromCharCode(65 + i)}. ${o}</span>`).join('')}</div>` : ''}
+                    ${q.image ? `<img src="${q.image}" class="q-img">` : ''}
+                    <div class="q-actions">
+                        <button onclick="pushQ(${q.id})">🚀 派發此題</button>
+                        ${q.type !== 'manual' ? `<span class="hint">答案：${escapeHtml(q.answer)}</span>` : ''}
+                    </div>
+                </div>`).join('') : '<p class="hint">這個題庫沒有題目，請到「題目管理」新增。</p>';
+            highlightCurrent();
+            typeset(box);
+        }
+        function highlightCurrent() {
+            document.querySelectorAll('#questionList .q-item').forEach(el =>
+                el.classList.toggle('current', el.dataset.id == currentQid));
+        }
         function pushQ(id) {
-            document.getElementById('submissionMonitor').innerHTML = '等待學生作答中...';
             socket.emit('pushQuestion', id);
         }
 
-        // 接收手動批改題的學生提交
+        // ===== 作答監控 / 手動批改 =====
         socket.on('manualSubmissionReceived', (subs) => {
             let html = '';
             for (const team of ['red', 'blue']) {
-                if (subs[team] && subs[team].sketchData !== undefined) {
-                    const s = subs[team];
-                    const teamName = team === 'red' ? '🔴 紅隊' : '🔵 藍隊';
-                    html += `
-                        <div class="q-item">
-                            <h3>${teamName} (耗時：${s.elapsedTime} 秒)</h3>
-                            <p>輸入答案：<strong>${s.answer || '(無文字)'}</strong></p>
-                            ${s.sketchData ? `<img src="${s.sketchData}" class="sketch-preview">` : ''}
-                            ${s.pending ? `
-                            <div style="margin-top:10px; display:flex; gap:6px; flex-wrap:wrap;">
-                                <button onclick="grade('${team}', 2)" style="background:#16a34a;">✅ 先答對 (+2 AP)</button>
-                                <button onclick="grade('${team}', 1)" style="background:#ca8a04;">✅ 後答對 (+1 AP)</button>
-                                <button onclick="grade('${team}', 0)" style="background:#dc2626;">❌ 答錯 (冷卻後重答)</button>
-                            </div>` : `<p style="color:#16a34a; font-weight:bold;">已批改：答對</p>`}
-                        </div>
-                    `;
-                }
+                const s = subs[team];
+                if (!s || s.sketchData === undefined) continue; // 只顯示手動批改題
+                const teamName = team === 'red' ? '🔴 紅隊' : '🔵 藍隊';
+                html += `
+                    <div class="q-item">
+                        <h3>${teamName}（耗時：${s.elapsedTime} 秒）</h3>
+                        <p>輸入答案：<strong>${escapeHtml(s.answer) || '(無文字)'}</strong></p>
+                        ${s.sketchData ? `<img src="${s.sketchData}" class="sketch-preview">` : ''}
+                        ${s.pending ? `
+                        <div class="q-actions">
+                            <button onclick="grade('${team}', 2)" class="ok">✅ 先答對 (+2 AP)</button>
+                            <button onclick="grade('${team}', 1)" class="warn">✅ 後答對 (+1 AP)</button>
+                            <button onclick="grade('${team}', 0)" class="danger">❌ 答錯 (冷卻後重答)</button>
+                        </div>` : `<p style="color:#16a34a; font-weight:bold;">已批改：答對</p>`}
+                    </div>`;
             }
-            document.getElementById('submissionMonitor').innerHTML = html || '等待學生作答中...';
+            document.getElementById('submissionMonitor').innerHTML =
+                html || '<p class="hint">手動批改題的學生作答會顯示在這裡。</p>';
         });
 
         function grade(team, ap) {
             socket.emit('manualGrade', { team, earnedAP: ap });
         }
 
-        function saveCooldown() {
-            socket.emit('setCooldown', Number(document.getElementById('cooldownInput').value));
-        }
-
-        let cooldownSynced = false;
-        socket.on('syncState', (state) => {
-            const sec = state.settings?.wrongCooldown;
-            if (sec === undefined) return;
-            document.getElementById('cooldownNow').innerText = `目前：${sec} 秒`;
-            if (!cooldownSynced) { document.getElementById('cooldownInput').value = sec; cooldownSynced = true; }
-        });
-
         loadQuestions();
     </script>
 </body>
-</html>
+</html>

@@ -45,6 +45,7 @@
         .action-panel { flex: 1; min-width: 0; background: #fffbeb; padding: 6px; border-radius: 12px; border: 2px solid #f59e0b; display: flex; gap: 6px; }
         .action-panel button { flex: 1; font-size: 15px; font-weight: bold; border: none; border-radius: 8px; color: white; }
         .action-panel button:active { filter: brightness(0.85); }
+        .action-panel button:disabled { filter: grayscale(1); opacity: 0.45; cursor: not-allowed; }
 
         .question-box { flex: 0 1 auto; min-height: 70px; max-height: 38%; overflow: auto; background: white; padding: 10px 14px; border-radius: 12px; font-size: 20px; border: 3px solid #d97706; }
         .question-box img { max-height: 110px; max-width: 100%; margin-top: 6px; }
@@ -116,11 +117,11 @@
 
                 <!-- 行動區：之後新增的 action 也放這裡 -->
                 <div class="action-panel">
-                    <button style="background:#dc2626;" onclick="doAction('attack')">投石攻擊<br>( 1 AP )</button>
+                    <button style="background:#dc2626;" id="actAttack" onclick="doAction('attack')" disabled>投石攻擊<br>1 AP</button>
                     <!-- 💣 -->
-                    <button style="background:#2563eb;" onclick="doAction('build')">加固城牆<br>( 1 AP )</button>
+                    <button style="background:#2563eb;" id="actBuild" onclick="doAction('build')" disabled>加固城牆<br>1 AP</button>
                     <!-- 🧱 -->
-                    <button style="background:#d97706;" onclick="doAction('sandstorm')">沙塵暴干擾<br>( 2 AP )</button>
+                    <button style="background:#d97706;" id="actSandstorm" onclick="doAction('sandstorm')" disabled>沙塵暴干擾<br>2 AP </button>
                     <!-- 🌪️ -->
                 </div>
             </div>
@@ -179,8 +180,10 @@
         }
 
         // 迷你沙堡繪製
+        // 外觀依「目前值 / 上限」的比例變化，上限由老師端設定
         function renderMiniCastleSVG(hp, wall, color) {
-            const wallH = Math.min(26, Math.max(0, wall * 0.6));
+            const hpRatio = hp / STAT_MAX.hp;
+            const wallH = wall > 0 ? Math.max(4, 26 * Math.min(1, wall / Math.max(1, STAT_MAX.wall))) : 0;
             const wallY = 70 - wallH;
             return `
             <svg class="mini-castle-svg" viewBox="0 0 100 78">
@@ -189,7 +192,7 @@
                     ? `<path d="M18 72 Q50 52 82 72 Z" fill="#f59e0b" />`
                     : `
                         <rect x="30" y="32" width="40" height="40" fill="#fcd34d" stroke="#b45309" stroke-width="2"/>
-                        ${hp > 70 ? `
+                        ${hpRatio > 0.7 ? `
                             <rect x="16" y="38" width="14" height="34" fill="#fbbf24" stroke="#b45309" stroke-width="2"/>
                             <polygon points="14,38 23,24 32,38" fill="${color}"/>
                             <rect x="70" y="38" width="14" height="34" fill="#fbbf24" stroke="#b45309" stroke-width="2"/>
@@ -247,7 +250,7 @@
             const btn = document.getElementById('submitBtn');
             const labels = {
                 none: '等待題目...',
-                open: '🆗 送出作答',
+                open: '送出作答', // 🆗 
                 cooldown: `⏳ 答錯冷卻中 ${remaining ?? ''} 秒`,
                 waiting: '⏳ 等待老師批改...',
                 done: '🎉 已答對！'
@@ -344,31 +347,42 @@
             socket.emit('submitAnswer', { team: myTeam, answer: currentAns, sketchData });
         }
 
-        socket.on('answerResult', ({ correct, earnedAP, elapsedTime, cooldown }) => {
+        socket.on('answerResult', ({ correct, earnedAP, elapsedTime, cooldown, apFull }) => {
             if (correct) {
                 setState('done');
-                showToast(`✅ 答對了！(耗時 ${elapsedTime} 秒)\n獲得 ${earnedAP} 點行動點數，快使用左上方技能！`, '#16a34a', 3500);
+                const apMsg = earnedAP > 0 ? `獲得 ${earnedAP} 點行動點數！` : '行動點數已達上限，快使用技能吧！';
+                showToast(`答對了！(耗時 ${elapsedTime} 秒)\n${apMsg}${earnedAP > 0 && apFull ? '\n(AP 已滿)' : ''}`, '#16a34a', 3500); // ✅ 
             } else {
-                showToast(cooldown > 0 ? `❌ 答案不正確！冷卻 ${cooldown} 秒後再試` : '❌ 答案不正確，請重新計算！', '#dc2626');
+                showToast(cooldown > 0 ? `答案不正確！冷卻 ${cooldown} 秒後再試` : '❌ 答案不正確，請重新計算！', '#dc2626'); // ❌ 
                 startCooldown(cooldown);
             }
         });
 
         socket.on('cooldownActive', ({ remaining }) => startCooldown(remaining));
 
+        // 重新連線時，伺服器補送本隊目前的作答狀態
+        socket.on('teamStatus', (status) => setState(status));
+
         socket.on('waitingManualGrade', ({ elapsedTime }) => {
             setState('waiting');
             showToast(`⏳ 已送出作答！(耗時 ${elapsedTime} 秒)\n等待老師批改中...`, '#2563eb');
         });
 
-        // 數值條滿格的上限：超過上限時數值條維持全滿，數字照實顯示
+        // 數值上限：由老師端「遊戲設定」決定，伺服器同步過來
         const STAT_MAX = { hp: 100, wall: 100, ap: 10 };
         function setStatBar(key, value) {
-            const pct = Math.max(0, Math.min(100, value / STAT_MAX[key] * 100));
+            const max = STAT_MAX[key];
+            const pct = max > 0 ? Math.max(0, Math.min(100, value / max * 100)) : 0;
             document.getElementById(key + 'Fill').style.width = pct + '%';
-            document.getElementById(key + 'Val').innerText = key === 'hp' ? `${value} / ${STAT_MAX.hp}` : value;
+            document.getElementById(key + 'Val').innerText = `${value} / ${max}`;
         }
-        setStatBar('hp', 100); setStatBar('wall', 20); setStatBar('ap', 0);
+
+        // 依 AP 與城牆是否已滿，決定行動按鈕能不能按
+        function updateActionButtons(me) {
+            document.getElementById('actAttack').disabled = me.ap < 1;
+            document.getElementById('actBuild').disabled = me.ap < 1 || me.wall >= STAT_MAX.wall;
+            document.getElementById('actSandstorm').disabled = me.ap < 2;
+        }
 
         function doAction(action) {
             socket.emit('castleAction', { team: myTeam, action });
@@ -393,6 +407,9 @@
         });
 
         socket.on('syncState', (state) => {
+            STAT_MAX.hp = state.settings.maxHp;
+            STAT_MAX.wall = state.settings.maxWall;
+            STAT_MAX.ap = state.settings.maxAp;
             // 老師重置遊戲時清空題目
             if (!state.currentQuestion && currentQ) {
                 currentQ = null;
@@ -410,6 +427,7 @@
             setStatBar('hp', me.hp);
             setStatBar('wall', me.wall);
             setStatBar('ap', me.ap);
+            updateActionButtons(me);
         });
     </script>
 </body>
