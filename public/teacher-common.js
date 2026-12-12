@@ -1,12 +1,21 @@
 // 老師端兩個頁面共用的小工具
 
+// 單色圖示 (來源 /icons.svg)，例：icon('save')
+function icon(name) {
+    return `<svg class="ic"><use href="/icons.svg#i-${name}"></use></svg>`;
+}
+
 function escapeHtml(s) {
     return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 const TYPE_NAMES = { input: '簡答題', choice: '選擇題', manual: '手動批改' };
+const TYPE_ICONS = { input: 'pencil', choice: 'check', manual: 'image' };
 function typeTag(type) {
-    return `<span class="tag type-${type}">${TYPE_NAMES[type] || type}</span>`;
+    return `<span class="tag type-${type}">${icon(TYPE_ICONS[type] || 'tag')}${TYPE_NAMES[type] || type}</span>`;
+}
+function bankTag(bank) {
+    return `<span class="tag bank">${icon('tag')}${escapeHtml(bank)}</span>`;
 }
 
 // 取得所有題庫名稱 (依名稱排序)

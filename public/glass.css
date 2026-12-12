@@ -1,0 +1,64 @@
+/* ===== 毛玻璃 (Glassmorphism) 共用樣式 =====
+   各頁面共用：玻璃面板、單色圖示、背景光暈
+   想調整整體透明度 / 模糊程度，改這裡的變數即可 */
+:root {
+    --glass-bg: rgba(255, 255, 255, 0.28);        /* 一般玻璃 */
+    --glass-bg-strong: rgba(255, 255, 255, 0.55); /* 文字較多的區塊 (題目、表單) */
+    --glass-bg-solid: rgba(255, 255, 255, 0.82);  /* 需要清楚底色的區塊 (手繪板、輸入框) */
+    --glass-border: rgba(255, 255, 255, 0.6);
+    --glass-shadow: 0 8px 32px rgba(15, 23, 42, 0.16);
+    --glass-blur: blur(18px) saturate(160%);
+    --radius: 16px;
+    --text: #0f172a;
+    --text-soft: #475569;
+}
+
+* { box-sizing: border-box; }
+body { font-family: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-serif; color: var(--text); }
+
+.glass {
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    border-radius: var(--radius);
+}
+.glass-strong { background: var(--glass-bg-strong); }
+
+/* 單色線條圖示 (來源：/icons.svg，Lucide) ：顏色跟著文字顏色 */
+.ic {
+    width: 1.15em; height: 1.15em;
+    fill: none; stroke: currentColor; stroke-width: 2;
+    stroke-linecap: round; stroke-linejoin: round;
+    vertical-align: -0.2em; flex-shrink: 0;
+}
+
+/* 背景上漂浮的彩色光暈，讓玻璃有東西可以「透」 */
+.bg-orbs { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.bg-orbs span { position: absolute; border-radius: 50%; filter: blur(60px); opacity: 0.65; }
+.bg-orbs span:nth-child(1) { width: 42vmax; height: 42vmax; left: -10vmax; top: -12vmax; background: var(--orb1, #818cf8); }
+.bg-orbs span:nth-child(2) { width: 36vmax; height: 36vmax; right: -8vmax; top: 20vh; background: var(--orb2, #f472b6); }
+.bg-orbs span:nth-child(3) { width: 30vmax; height: 30vmax; left: 30vw; bottom: -14vmax; background: var(--orb3, #38bdf8); }
+
+/* 彩色玻璃按鈕：用 --btn 指定顏色 */
+.gbtn {
+    --btn: 37, 99, 235;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 9px 16px; border-radius: 12px; cursor: pointer;
+    font-size: 14px; font-weight: bold; color: white; font-family: inherit;
+    background: rgba(var(--btn), 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    box-shadow: 0 4px 14px rgba(var(--btn), 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    transition: transform 0.1s, filter 0.15s;
+}
+.gbtn:hover { filter: brightness(1.08); }
+.gbtn:active { transform: scale(0.97); }
+.gbtn:disabled { filter: grayscale(1); opacity: 0.45; cursor: not-allowed; transform: none; }
+.gbtn.red    { --btn: 220, 38, 38; }
+.gbtn.blue   { --btn: 37, 99, 235; }
+.gbtn.green  { --btn: 22, 163, 74; }
+.gbtn.amber  { --btn: 217, 119, 6; }
+.gbtn.yellow { --btn: 202, 138, 4; }
+.gbtn.ghost  { --btn: 255, 255, 255; color: var(--text); background: rgba(255, 255, 255, 0.5); box-shadow: none; }

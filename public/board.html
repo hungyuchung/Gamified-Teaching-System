@@ -2,38 +2,41 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <title>沙子城堡數學對戰 - 戰況大螢幕</title>
+    <title>沙子城堡數學對戰 - 觀戰視窗</title>
+    <link rel="stylesheet" href="/glass.css">
     <script src="/socket.io/socket.io.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <script src="/castle.js"></script>
+    <!-- MathJax 改為 async：在背景載入，不會卡住畫面顯示 -->
+    <script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
     <style>
         body {
             margin: 0;
-            font-family: "Microsoft JhengHei", sans-serif;
             background: linear-gradient(180deg, #38bdf8 0%, #bae6fd 55%, #fde68a 55%, #f59e0b 100%);
             height: 100vh;
             display: flex;
             flex-direction: column;
-            justify-content: space-between;
             padding: 24px;
-            box-sizing: border-box;
             overflow: hidden;
             position: relative;
+            --orb1: #e0f2fe; --orb2: #f0abfc; --orb3: #fef08a;
         }
+        .bg-orbs span { opacity: 0.35; }
+
         .question-banner {
             flex-shrink: 0;
-            background: rgba(255, 255, 255, 0.95);
             padding: 16px 24px;
-            border-radius: 16px;
             text-align: center;
             font-size: 30px;
             font-weight: bold;
-            color: #1e293b;
-            box-shadow: 0 6px 20px rgba(0,0,0,0.12);
+            color: #0f172a;
             z-index: 10;
+            background: rgba(255, 255, 255, 0.5) !important;
         }
+        #boardQ { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+
         /* 選擇題選項：依選項數量彈性排列 */
         .options-grid { display: none; gap: 10px; margin-top: 12px; }
-        .options-grid .opt { background: #f8fafc; border: 3px solid #cbd5e1; border-radius: 12px; padding: 8px 14px; font-size: 26px; text-align: left; overflow: hidden; }
+        .options-grid .opt { background: rgba(255, 255, 255, 0.6); border: 1px solid rgba(255, 255, 255, 0.85); border-radius: 14px; padding: 8px 14px; font-size: 26px; text-align: left; overflow: hidden; box-shadow: inset 0 1px 0 rgba(255,255,255,0.7); }
         .options-grid .opt-label { color: #b45309; margin-right: 10px; }
 
         .battlefield {
@@ -43,7 +46,7 @@
             flex: 1;
             min-height: 0;
             margin-top: 12px;
-            padding: 0 40px 20px;
+            padding: 0 40px 10px;
             position: relative;
         }
         .side-panel {
@@ -55,54 +58,49 @@
             align-items: center;
             position: relative;
         }
+
         /* 沙堡上方天空：顯示該隊送出的答案 / 手繪 */
         .answer-bubble {
             visibility: hidden;
             width: 100%; max-width: 360px;
             flex: 0 1 190px; min-height: 80px; /* 螢幕較矮時自動縮小 */
-            margin-bottom: 10px;
-            background: rgba(255,255,255,0.95);
-            border-radius: 16px; border: 4px solid #94a3b8;
-            box-shadow: 0 6px 16px rgba(0,0,0,0.15);
+            margin-bottom: 14px;
+            border-width: 3px !important;
             display: flex; flex-direction: column; align-items: center; justify-content: center;
             padding: 8px 12px; text-align: center; overflow: hidden;
-            position: relative;
+            background: rgba(255, 255, 255, 0.55) !important;
         }
         .answer-bubble.show { visibility: visible; animation: popIn 0.3s ease; }
-        .answer-bubble::after { /* 對話框小尾巴 */
-            content: ''; position: absolute; bottom: -14px; left: 50%; transform: translateX(-50%);
-            border: 12px solid transparent; border-top-color: inherit; border-bottom: 0;
-        }
-        .answer-bubble.correct { border-color: #16a34a; }
-        .answer-bubble.wrong { border-color: #dc2626; }
-        .answer-bubble.pending { border-color: #f59e0b; }
-        .bubble-status { font-size: 18px; font-weight: bold; }
-        .answer-bubble.correct .bubble-status { color: #16a34a; }
-        .answer-bubble.wrong .bubble-status { color: #dc2626; }
+        .answer-bubble.correct { border-color: rgba(22, 163, 74, 0.85) !important; }
+        .answer-bubble.wrong { border-color: rgba(220, 38, 38, 0.85) !important; }
+        .answer-bubble.pending { border-color: rgba(245, 158, 11, 0.9) !important; }
+        .bubble-status { display: flex; align-items: center; gap: 6px; font-size: 18px; font-weight: bold; }
+        .answer-bubble.correct .bubble-status { color: #15803d; }
+        .answer-bubble.wrong .bubble-status { color: #b91c1c; }
         .answer-bubble.pending .bubble-status { color: #b45309; }
-        .bubble-answer { font-size: 40px; font-weight: bold; color: #1e293b; word-break: break-all; line-height: 1.15; }
-        .bubble-sketch { flex: 1; min-height: 0; max-width: 100%; object-fit: contain; background: white; border-radius: 6px; }
+        .bubble-answer { font-size: 40px; font-weight: bold; color: #0f172a; word-break: break-all; line-height: 1.15; }
+        .bubble-answer .ic { width: 44px; height: 44px; color: #64748b; }
+        .bubble-sketch { flex: 1; min-height: 0; max-width: 100%; object-fit: contain; background: white; border-radius: 8px; }
         @keyframes popIn { 0% { transform: scale(0.7); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
 
         .hud-card {
-            background: rgba(255, 255, 255, 0.9);
             padding: 12px 20px;
-            border-radius: 14px;
             width: 100%;
-            max-width: 360px;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            max-width: 440px;
             margin-bottom: 10px;
             text-align: center;
             flex-shrink: 0;
+            background: rgba(255, 255, 255, 0.45) !important;
         }
-        .team-title { font-size: 24px; font-weight: bold; margin-bottom: 6px; }
-        .stat-row { display: flex; justify-content: space-around; font-size: 18px; margin-bottom: 8px; }
-        .hp-bar { height: 22px; background: #e2e8f0; border-radius: 11px; overflow: hidden; border: 2px solid #475569; }
-        .hp-fill { height: 100%; transition: width 0.4s ease, background-color 0.4s ease; }
+        .team-title { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 24px; font-weight: bold; margin-bottom: 6px; }
+        .stat-row { display: flex; justify-content: space-around; gap: 10px; font-size: 17px; margin-bottom: 8px; }
+        .stat-row span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+        .hp-bar { height: 22px; background: rgba(255, 255, 255, 0.7); border-radius: 11px; overflow: hidden; border: 1px solid rgba(255,255,255,0.9); box-shadow: inset 0 1px 3px rgba(15,23,42,0.18); }
+        .hp-fill { height: 100%; border-radius: 11px; transition: width 0.4s ease; }
 
         .castle-stage {
-            width: 300px;
-            flex: 0 1 260px; min-height: 110px; /* 螢幕較矮時自動縮小 */
+            width: 320px;
+            flex: 0 1 290px; min-height: 120px; /* 螢幕較矮時自動縮小 */
             position: relative;
             display: flex;
             align-items: flex-end;
@@ -138,11 +136,13 @@
         .sandstorm-effect {
             position: absolute;
             inset: 0;
-            background: radial-gradient(circle, rgba(217,119,6,0.75) 0%, rgba(245,158,11,0.2) 70%, transparent 100%);
-            border-radius: 20px;
+            background: radial-gradient(circle, rgba(217,119,6,0.6) 0%, rgba(245,158,11,0.25) 70%, transparent 100%);
+            -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+            border-radius: 24px;
             display: none;
             align-items: center;
             justify-content: center;
+            gap: 10px;
             font-size: 32px;
             font-weight: bold;
             color: #fff;
@@ -150,6 +150,7 @@
             animation: spinStorm 1.2s linear infinite;
             z-index: 20;
         }
+        .sandstorm-effect .ic { width: 44px; height: 44px; }
         @keyframes spinStorm {
             0% { transform: scale(0.95) rotate(0deg); }
             50% { transform: scale(1.05) rotate(3deg); }
@@ -167,8 +168,10 @@
     </style>
 </head>
 <body>
-    <div class="question-banner">
-        <div id="boardQ">🏰 沙子城堡數學攻防戰 — 準備開始！</div>
+    <div class="bg-orbs"><span></span><span></span><span></span></div>
+
+    <div class="question-banner glass">
+        <div id="boardQ"></div>
         <div class="options-grid" id="boardOptions"></div>
     </div>
     <div class="boulder" id="boulder"></div>
@@ -176,16 +179,16 @@
     <div class="battlefield">
         <!-- 紅隊 -->
         <div class="side-panel" id="redPanel">
-            <div class="sandstorm-effect" id="redStorm">🌪️ 沙塵暴襲擊！</div>
-            <div class="answer-bubble" id="redBubble"></div>
-            <div class="hud-card" style="border: 3px solid #dc2626;">
-                <div class="team-title" style="color:#dc2626;">🔴 紅隊沙堡</div>
+            <div class="sandstorm-effect" id="redStorm"><svg class="ic"><use href="/icons.svg#i-tornado"></use></svg>沙塵暴襲擊！</div>
+            <div class="answer-bubble glass" id="redBubble"></div>
+            <div class="hud-card glass" style="border: 2px solid rgba(220,38,38,0.7);">
+                <div class="team-title" style="color:#dc2626;"><svg class="ic"><use href="/icons.svg#i-flag"></use></svg>紅隊沙堡</div>
                 <div class="stat-row">
-                    <span>❤️ 血量: <strong id="redHp">100</strong></span>
-                    <span>🧱 城牆: <strong id="redWall">20</strong></span>
-                    <span>⚡ AP: <strong id="redAp">0</strong></span>
+                    <span><svg class="ic" style="color:#dc2626;"><use href="/icons.svg#i-heart"></use></svg>血量 <strong id="redHp">100</strong></span>
+                    <span><svg class="ic" style="color:#57534e;"><use href="/icons.svg#i-shield"></use></svg>城牆 <strong id="redWall">20</strong></span>
+                    <span><svg class="ic" style="color:#ca8a04;"><use href="/icons.svg#i-zap"></use></svg>AP <strong id="redAp">0</strong></span>
                 </div>
-                <div class="hp-bar"><div id="redHpBar" class="hp-fill" style="width:100%; background:#dc2626;"></div></div>
+                <div class="hp-bar"><div id="redHpBar" class="hp-fill" style="width:100%; background:linear-gradient(180deg,#f87171,#dc2626);"></div></div>
             </div>
             <div class="castle-stage" id="redStage"></div>
         </div>
@@ -194,16 +197,16 @@
 
         <!-- 藍隊 -->
         <div class="side-panel" id="bluePanel">
-            <div class="sandstorm-effect" id="blueStorm">🌪️ 沙塵暴襲擊！</div>
-            <div class="answer-bubble" id="blueBubble"></div>
-            <div class="hud-card" style="border: 3px solid #2563eb;">
-                <div class="team-title" style="color:#2563eb;">🔵 藍隊沙堡</div>
+            <div class="sandstorm-effect" id="blueStorm"><svg class="ic"><use href="/icons.svg#i-tornado"></use></svg>沙塵暴襲擊！</div>
+            <div class="answer-bubble glass" id="blueBubble"></div>
+            <div class="hud-card glass" style="border: 2px solid rgba(37,99,235,0.7);">
+                <div class="team-title" style="color:#2563eb;"><svg class="ic"><use href="/icons.svg#i-flag"></use></svg>藍隊沙堡</div>
                 <div class="stat-row">
-                    <span>❤️ 血量: <strong id="blueHp">100</strong></span>
-                    <span>🧱 城牆: <strong id="blueWall">20</strong></span>
-                    <span>⚡ AP: <strong id="blueAp">0</strong></span>
+                    <span><svg class="ic" style="color:#dc2626;"><use href="/icons.svg#i-heart"></use></svg>血量 <strong id="blueHp">100</strong></span>
+                    <span><svg class="ic" style="color:#57534e;"><use href="/icons.svg#i-shield"></use></svg>城牆 <strong id="blueWall">20</strong></span>
+                    <span><svg class="ic" style="color:#ca8a04;"><use href="/icons.svg#i-zap"></use></svg>AP <strong id="blueAp">0</strong></span>
                 </div>
-                <div class="hp-bar"><div id="blueHpBar" class="hp-fill" style="width:100%; background:#2563eb;"></div></div>
+                <div class="hp-bar"><div id="blueHpBar" class="hp-fill" style="width:100%; background:linear-gradient(180deg,#60a5fa,#2563eb);"></div></div>
             </div>
             <div class="castle-stage" id="blueStage"></div>
         </div>
@@ -214,66 +217,20 @@
         socket.emit('joinRole', 'board');
         let MAX = { hp: 100, wall: 100, ap: 10 };
 
+        function icon(name) {
+            return `<svg class="ic"><use href="/icons.svg#i-${name}"></use></svg>`;
+        }
         function escapeHtml(s) {
             return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         }
         function typeset(el) { window.MathJax?.typesetPromise?.(el ? [el] : undefined).catch(() => {}); }
 
-        // 繪製隨血量與城牆變化的沙堡 SVG
+        const IDLE_TITLE = icon('castle') + '沙子城堡數學攻防戰 — 準備開始！';
+        document.getElementById('boardQ').innerHTML = IDLE_TITLE;
+
+        // 沙堡外觀共用 castle.js：依 HP / 城牆佔上限的比例分階段變化
         function renderCastleSVG(hp, wall, teamColor) {
-            // 城牆高度依「城牆 / 城牆上限」比例，最高 90
-            const wallHeight = wall > 0 ? Math.max(14, 90 * Math.min(1, wall / Math.max(1, MAX.wall))) : 0;
-            const wallY = 225 - wallHeight;
-
-            // 血量分階段外觀 (依 HP 上限的比例)：>70% 完整、35~70% 側塔受損、<35% 主堡殘破、0 僅剩沙堆
-            const ratio = hp / MAX.hp;
-            const showTowers = ratio > 0.7;
-            const showMainKeep = ratio > 0.35;
-            const showRubble = hp > 0 && ratio <= 0.35;
-
-            return `
-            <svg class="castle-svg" viewBox="0 0 260 240">
-                <!-- 沙丘底座 -->
-                <ellipse cx="130" cy="228" rx="120" ry="14" fill="#d97706" />
-
-                ${hp === 0 ? `
-                    <!-- 倒塌沙堆 -->
-                    <path d="M40 228 Q130 185 220 228 Z" fill="#f59e0b" />
-                    <text x="130" y="218" text-anchor="middle" fill="#78350f" font-size="16" font-weight="bold">沙堡已崩塌</text>
-                ` : ''}
-
-                ${showRubble ? `
-                    <!-- 低血量殘破主體 -->
-                    <polygon points="75,225 90,150 130,165 165,145 185,225" fill="#fbbf24" stroke="#b45309" stroke-width="3"/>
-                ` : ''}
-
-                ${showMainKeep ? `
-                    <!-- 中央主堡 -->
-                    <rect x="85" y="110" width="90" height="115" fill="#fcd34d" stroke="#b45309" stroke-width="3"/>
-                    <!-- 城門 -->
-                    <path d="M115 225 L115 185 A15 15 0 0 1 145 185 L145 225 Z" fill="#78350f"/>
-                    <!-- 旗幟 -->
-                    <line x1="130" y1="110" x2="130" y2="65" stroke="#78350f" stroke-width="4"/>
-                    <polygon points="130,65 168,78 130,92" fill="${teamColor}"/>
-                ` : ''}
-
-                ${showTowers ? `
-                    <!-- 左右尖塔 -->
-                    <rect x="50" y="125" width="35" height="100" fill="#fbbf24" stroke="#b45309" stroke-width="3"/>
-                    <polygon points="45,125 67.5,85 90,125" fill="${teamColor}"/>
-
-                    <rect x="175" y="125" width="35" height="100" fill="#fbbf24" stroke="#b45309" stroke-width="3"/>
-                    <polygon points="170,125 192.5,85 215,125" fill="${teamColor}"/>
-                ` : ''}
-
-                <!-- 城牆護盾層 -->
-                ${wall > 0 ? `
-                    <rect x="35" y="${wallY}" width="190" height="${wallHeight}" rx="6"
-                          fill="rgba(120, 113, 108, 0.85)" stroke="#44403c" stroke-width="3"/>
-                    <text x="130" y="${wallY + wallHeight / 2 + 6}" text-anchor="middle"
-                          fill="#ffffff" font-size="15" font-weight="bold">城牆 ${wall}</text>
-                ` : ''}
-            </svg>`;
+            return CastleArt.render({ hp, maxHp: MAX.hp, wall, maxWall: MAX.wall, color: teamColor, className: 'castle-svg', showLabel: true });
         }
 
         // 投石拋物線動畫
@@ -315,7 +272,7 @@
         }
 
         socket.on('newQuestion', (q) => {
-            document.getElementById('boardQ').innerHTML = `目前題目：${q.text}`;
+            document.getElementById('boardQ').innerHTML = `<span>目前題目：${q.text}</span>`;
             const grid = document.getElementById('boardOptions');
             if (q.type === 'choice' && q.options.length) {
                 // 4 個以內排一列；更多時分兩列
@@ -333,16 +290,21 @@
         });
 
         // 雙方送出的答案 / 手繪，顯示在各自沙堡上方
-        const STATUS_TEXT = { correct: '✅ 答對！', wrong: '❌ 答錯', pending: '⏳ 等待老師批改' };
+        const STATUS = {
+            correct: ['circle-check', '答對！'],
+            wrong: ['circle-x', '答錯'],
+            pending: ['hourglass', '等待老師批改']
+        };
         socket.on('boardSubmissions', (view) => {
             for (const team of ['red', 'blue']) {
                 const el = document.getElementById(team + 'Bubble');
                 const s = view[team];
-                if (!s) { el.className = 'answer-bubble'; el.innerHTML = ''; continue; }
-                el.className = `answer-bubble show ${s.status}`;
-                const head = `<div class="bubble-status">${STATUS_TEXT[s.status]}（${s.elapsedTime} 秒）</div>`;
+                if (!s) { el.className = 'answer-bubble glass'; el.innerHTML = ''; continue; }
+                el.className = `answer-bubble glass show ${s.status}`;
+                const [ic, text] = STATUS[s.status];
+                const head = `<div class="bubble-status">${icon(ic)}${text}（${s.elapsedTime} 秒）</div>`;
                 if (s.hidden) {
-                    el.innerHTML = head + `<div class="bubble-answer">❓</div><div class="bubble-status" style="color:#64748b;">答案稍後公開</div>`;
+                    el.innerHTML = head + `<div class="bubble-answer">${icon('eye-off')}</div><div class="bubble-status" style="color:#64748b;">答案稍後公開</div>`;
                 } else {
                     el.innerHTML = head +
                         (s.sketchData ? `<img class="bubble-sketch" src="${s.sketchData}">` : '') +
@@ -365,16 +327,16 @@
         socket.on('syncState', (state) => {
             MAX = { hp: state.settings.maxHp, wall: state.settings.maxWall, ap: state.settings.maxAp };
             if (!state.currentQuestion) {
-                document.getElementById('boardQ').innerText = '🏰 沙子城堡數學攻防戰 — 準備開始！';
+                document.getElementById('boardQ').innerHTML = IDLE_TITLE;
                 document.getElementById('boardOptions').style.display = 'none';
             }
             ['red', 'blue'].forEach(t => {
                 const d = state[t];
                 const color = t === 'red' ? '#dc2626' : '#2563eb';
-                document.getElementById(t + 'Hp').innerText = d.hp;
+                document.getElementById(t + 'Hp').innerText = `${d.hp}/${MAX.hp}`;
                 document.getElementById(t + 'HpBar').style.width = Math.min(100, d.hp / MAX.hp * 100) + '%';
-                document.getElementById(t + 'Wall').innerText = d.wall;
-                document.getElementById(t + 'Ap').innerText = d.ap;
+                document.getElementById(t + 'Wall').innerText = `${d.wall}/${MAX.wall}`;
+                document.getElementById(t + 'Ap').innerText = `${d.ap}/${MAX.ap}`;
                 document.getElementById(t + 'Stage').innerHTML = renderCastleSVG(d.hp, d.wall, color);
             });
         });

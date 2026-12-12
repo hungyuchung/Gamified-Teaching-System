@@ -4,96 +4,128 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>沙子城堡數學對戰 - 學生端</title>
+    <link rel="stylesheet" href="/glass.css">
     <script src="/socket.io/socket.io.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <script src="/castle.js"></script>
+    <!-- MathJax 改為 async：在背景載入，不會卡住畫面顯示 -->
+    <script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
     <style>
-        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+        * { user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
         /* 版面固定在螢幕內，不可捲動 / 回彈 */
         html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
-        /* 隊伍配色：--team-dark 用於上方橫條，--team-light 用於背景 (未選隊前為沙色) */
-        body { --team-dark: #92400e; --team-light: #fef3c7; }
-        body.team-red  { --team-dark: #991b1b; --team-light: #fee2e2; }
-        body.team-blue { --team-dark: #1e3a8a; --team-light: #dbeafe; }
-        body { position: fixed; inset: 0; font-family: sans-serif; background: var(--team-light); display: flex; flex-direction: column; transition: background 0.3s; }
-        button { touch-action: manipulation; cursor: pointer; }
-        #teamSelect { position: fixed; inset: 0; background: rgba(0,0,0,0.85); color: white; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; gap: 20px; }
-        .team-btn { font-size: 28px; padding: 20px 50px; border: none; border-radius: 15px; color: white; }
 
-        header { background: var(--team-dark); color: white; padding: 6px 16px; display: flex; justify-content: center; font-size: 18px; font-weight: bold; flex-shrink: 0; letter-spacing: 2px; }
+        /* 隊伍配色：--team-dark 用於上方橫條 (深色)，背景為淺色漸層 + 光暈 (未選隊前為沙色) */
+        body {
+            --team-dark: 146, 64, 14;
+            --bg: linear-gradient(135deg, #fef3c7 0%, #fde68a 50%, #fed7aa 100%);
+            --orb1: #fbbf24; --orb2: #fb923c; --orb3: #fde047;
+        }
+        body.team-red {
+            --team-dark: 153, 27, 27;
+            --bg: linear-gradient(135deg, #fee2e2 0%, #fecdd3 50%, #ffedd5 100%);
+            --orb1: #f87171; --orb2: #fb7185; --orb3: #fdba74;
+        }
+        body.team-blue {
+            --team-dark: 30, 58, 138;
+            --bg: linear-gradient(135deg, #dbeafe 0%, #e0e7ff 50%, #cffafe 100%);
+            --orb1: #60a5fa; --orb2: #818cf8; --orb3: #67e8f9;
+        }
+        body { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; }
+        .bg-orbs span { opacity: 0.55; }
+        button { touch-action: manipulation; cursor: pointer; font-family: inherit; }
+
+        /* 選隊畫面 */
+        #teamSelect { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); color: white; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; gap: 22px; }
+        #teamSelect h1 { display: flex; align-items: center; gap: 12px; margin: 0 0 6px; font-size: 36px; text-shadow: 0 2px 10px rgba(0,0,0,0.3); }
+        .team-btn { font-size: 28px; padding: 20px 56px; border-radius: 20px; }
+
+        header {
+            margin: 10px 10px 0; padding: 7px 16px; flex-shrink: 0;
+            display: flex; justify-content: center; align-items: center; gap: 8px;
+            font-size: 18px; font-weight: bold; letter-spacing: 2px; color: white;
+            background: rgba(var(--team-dark), 0.82) !important;
+        }
         main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.4fr 1fr; padding: 10px; gap: 10px; }
 
         /* 左側：[即時戰況 + 行動] / 題目 / 手繪版 */
-        .left-zone { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
+        .left-zone { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; }
         /* 左右兩側第一列同高：左為即時戰況 + 行動，右為我方數值 */
-        .top-row, .stats-panel { height: 112px; flex-shrink: 0; }
-        .top-row { display: flex; gap: 8px; }
+        .top-row, .stats-panel { height: 116px; flex-shrink: 0; }
+        .top-row { display: flex; gap: 10px; }
 
         .mini-board {
-            width: 200px; flex-shrink: 0;
-            background: linear-gradient(180deg, #bae6fd 0%, #bae6fd 30%, #fde68a 30%, #f59e0b 100%);
-            border-radius: 12px; border: 2px solid #92400e; padding: 4px 6px;
-            display: flex; flex-direction: column; box-shadow: inset 0 0 8px rgba(0,0,0,0.12);
+            width: 210px; flex-shrink: 0; overflow: hidden;
+            background: linear-gradient(180deg, rgba(186,230,253,0.85) 0%, rgba(186,230,253,0.85) 34%, rgba(253,230,138,0.85) 34%, rgba(245,158,11,0.85) 100%) !important;
+            padding: 4px 6px; display: flex; flex-direction: column;
         }
-        .mini-board-title { font-size: 12px; font-weight: bold; text-align: center; background: rgba(255,255,255,0.85); border-radius: 6px; padding: 1px; }
+        .mini-board-title { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 12px; font-weight: bold; background: rgba(255,255,255,0.7); border-radius: 8px; padding: 1px; }
         .mini-teams { display: flex; justify-content: space-around; align-items: flex-end; flex: 1; min-height: 0; }
         .mini-team { display: flex; flex-direction: column; align-items: center; width: 48%; }
-        .mini-hp-text { font-size: 11px; font-weight: bold; background: rgba(255,255,255,0.9); padding: 0 4px; border-radius: 4px; }
-        .mini-castle-svg { width: 74px; height: 60px; overflow: visible; display: block; }
+        .mini-hp-text { font-size: 11px; font-weight: bold; background: rgba(255,255,255,0.85); padding: 0 5px; border-radius: 6px; }
+        .mini-castle-svg { width: 84px; height: 66px; overflow: visible; display: block; }
         @keyframes miniShake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
         .mini-shake { animation: miniShake 0.35s ease; }
 
-        .action-panel { flex: 1; min-width: 0; background: #fffbeb; padding: 6px; border-radius: 12px; border: 2px solid #f59e0b; display: flex; gap: 6px; }
-        .action-panel button { flex: 1; font-size: 15px; font-weight: bold; border: none; border-radius: 8px; color: white; }
-        .action-panel button:active { filter: brightness(0.85); }
-        .action-panel button:disabled { filter: grayscale(1); opacity: 0.45; cursor: not-allowed; }
+        .action-panel { flex: 1; min-width: 0; padding: 8px; display: flex; gap: 8px; }
+        .action-panel .gbtn { flex: 1; flex-direction: column; gap: 4px; font-size: 15px; line-height: 1.25; border-radius: 12px; padding: 6px 4px; }
+        .action-panel .gbtn .ic { width: 26px; height: 26px; }
 
-        .question-box { flex: 0 1 auto; min-height: 70px; max-height: 38%; overflow: auto; background: white; padding: 10px 14px; border-radius: 12px; font-size: 20px; border: 3px solid #d97706; }
-        .question-box img { max-height: 110px; max-width: 100%; margin-top: 6px; }
+        .question-box { flex: 0 1 auto; min-height: 70px; max-height: 38%; overflow: auto; padding: 10px 14px; font-size: 20px; }
+        .question-box img { max-height: 110px; max-width: 100%; margin-top: 6px; border-radius: 8px; }
 
-        .scratchpad-wrap { flex: 1; min-height: 0; background: white; border-radius: 12px; border: 2px dashed #9ca3af; position: relative; overflow: hidden; }
-        .scratch-hint { position: absolute; left: 8px; top: 6px; font-size: 12px; color: #9ca3af; pointer-events: none; }
+        .scratchpad-wrap { flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--glass-bg-solid) !important; }
+        .scratch-hint { position: absolute; left: 10px; top: 8px; display: flex; align-items: center; gap: 4px; font-size: 12px; color: #94a3b8; pointer-events: none; }
         canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
-        .clear-btn { position: absolute; top: 6px; right: 6px; z-index: 2; padding: 5px 10px; background: #ef4444; color: white; border: none; border-radius: 6px; font-size: 13px; }
+        .clear-btn { position: absolute; top: 8px; right: 8px; z-index: 2; padding: 5px 10px; font-size: 13px; }
 
         /* 右上：我方數值條 (綠色 = 擁有，白色 = 不足) */
-        .stats-panel { background: #fffbeb; border: 2px solid #f59e0b; border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; justify-content: space-between; }
+        .stats-panel { padding: 10px 12px; display: flex; flex-direction: column; justify-content: space-between; }
         .stat-row { display: flex; align-items: center; gap: 8px; }
-        .stat-label { width: 92px; flex-shrink: 0; font-size: 14px; font-weight: bold; color: #374151; white-space: nowrap; }
-        .stat-bar { position: relative; flex: 1; height: 24px; background: white; border: 2px solid #9ca3af; border-radius: 12px; overflow: hidden; }
-        .stat-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #22c55e; transition: width 0.4s ease; }
-        .stat-value { position: relative; display: block; text-align: center; line-height: 20px; font-size: 14px; font-weight: bold; color: #111827; }
+        .stat-label { display: flex; align-items: center; gap: 5px; width: 112px; flex-shrink: 0; font-size: 14px; font-weight: bold; color: #1e293b; white-space: nowrap; }
+        .stat-label .ic { color: rgb(var(--team-dark)); }
+        .stat-bar { position: relative; flex: 1; height: 24px; background: rgba(255,255,255,0.75); border: 1px solid rgba(255,255,255,0.9); border-radius: 12px; overflow: hidden; box-shadow: inset 0 1px 3px rgba(15,23,42,0.15); }
+        .stat-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(180deg, #4ade80, #16a34a); border-radius: 12px; transition: width 0.4s ease; }
+        .stat-value { position: relative; display: block; text-align: center; line-height: 22px; font-size: 14px; font-weight: bold; color: #0f172a; }
 
         /* 右側：作答欄 / 鍵盤或選項 / 送出 */
-        .right-zone { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
-        .answer-display { background: white; font-size: 26px; padding: 8px 12px; text-align: right; border-radius: 10px; border: 2px solid #374151; height: 54px; flex-shrink: 0; overflow: hidden; white-space: nowrap; }
+        .right-zone { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+        .answer-display { font-size: 26px; padding: 8px 14px; text-align: right; height: 56px; flex-shrink: 0; overflow: hidden; white-space: nowrap; background: var(--glass-bg-solid) !important; }
         .input-area { flex: 1; min-height: 0; }
-        .numpad, .choices { height: 100%; display: grid; gap: 6px; }
+        .numpad, .choices { height: 100%; display: grid; gap: 8px; }
         .numpad { grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(5, 1fr); }
-        .numpad button { font-size: 24px; border-radius: 10px; border: none; background: #e5e7eb; font-weight: bold; }
-        .numpad button:active { background: #9ca3af; }
-        .choices button { font-size: 22px; border-radius: 10px; border: 3px solid #d1d5db; background: #f9fafb; font-weight: bold; padding: 4px 10px; overflow: hidden; }
-        .choices button.selected { border-color: #16a34a; background: #dcfce7; }
-        .choice-label { color: #92400e; margin-right: 8px; }
+        .key {
+            font-size: 24px; font-weight: bold; color: var(--text); border-radius: 14px;
+            background: rgba(255,255,255,0.45); border: 1px solid rgba(255,255,255,0.7);
+            -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+            box-shadow: 0 2px 8px rgba(15,23,42,0.08), inset 0 1px 0 rgba(255,255,255,0.6);
+            transition: background 0.1s, transform 0.1s;
+        }
+        .key:active { background: rgba(255,255,255,0.8); transform: scale(0.96); }
+        .choices .key { font-size: 22px; padding: 4px 12px; overflow: hidden; border-width: 2px; }
+        .choices .key.selected { border-color: #16a34a; background: rgba(220,252,231,0.85); box-shadow: 0 0 0 3px rgba(22,163,74,0.25); }
+        .choice-label { color: rgb(var(--team-dark)); margin-right: 8px; }
 
-        .submit-btn { flex-shrink: 0; height: 64px; border: none; border-radius: 12px; background: #16a34a; color: white; font-size: 22px; font-weight: bold; }
-        .submit-btn:active { filter: brightness(0.9); }
-        .submit-btn:disabled { background: #9ca3af; color: #f3f4f6; cursor: not-allowed; }
+        .submit-btn { flex-shrink: 0; height: 64px; font-size: 22px !important; border-radius: 16px !important; }
+        .submit-btn .ic { width: 26px; height: 26px; }
 
-        #toast { position: fixed; top: 50px; left: 50%; transform: translateX(-50%); z-index: 60; padding: 12px 24px; border-radius: 12px; font-size: 20px; font-weight: bold; color: white; box-shadow: 0 4px 14px rgba(0,0,0,0.25); display: none; text-align: center; white-space: pre-line; }
-        #sandstormOverlay { display: none; position: fixed; inset: 0; background: rgba(217, 119, 6, 0.92); z-index: 50; align-items: center; justify-content: center; font-size: 32px; color: white; font-weight: bold; }
+        #toast { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); z-index: 60; padding: 12px 26px; border-radius: 16px; font-size: 20px; font-weight: bold; color: white; display: none; text-align: center; white-space: pre-line; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.4); box-shadow: 0 8px 28px rgba(0,0,0,0.22); }
+        #sandstormOverlay { display: none; position: fixed; inset: 0; background: rgba(217, 119, 6, 0.7); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); z-index: 50; align-items: center; justify-content: center; gap: 14px; font-size: 32px; color: white; font-weight: bold; }
+        #sandstormOverlay .ic { width: 48px; height: 48px; }
     </style>
 </head>
 <body>
+    <div class="bg-orbs"><span></span><span></span><span></span></div>
+
     <div id="teamSelect">
-        <h1>🏰 選擇你的陣營</h1>
-        <button class="team-btn" style="background:#dc2626;" onclick="selectTeam('red')">🔴 加入紅隊</button>
-        <button class="team-btn" style="background:#2563eb;" onclick="selectTeam('blue')">🔵 加入藍隊</button>
+        <h1><svg class="ic"><use href="/icons.svg#i-castle"></use></svg>選擇你的陣營</h1>
+        <button class="team-btn gbtn red" onclick="selectTeam('red')"><svg class="ic"><use href="/icons.svg#i-flag"></use></svg>加入紅隊</button>
+        <button class="team-btn gbtn blue" onclick="selectTeam('blue')"><svg class="ic"><use href="/icons.svg#i-flag"></use></svg>加入藍隊</button>
     </div>
 
-    <div id="sandstormOverlay">🌪️ 對手發動沙塵暴！視線遮蔽 3 秒...</div>
+    <div id="sandstormOverlay"><svg class="ic"><use href="/icons.svg#i-tornado"></use></svg>對手發動沙塵暴！視線遮蔽 3 秒...</div>
 
-    <header>
-        <div id="myTeamLabel">未選擇隊伍</div>
+    <header class="glass">
+        <svg class="ic"><use href="/icons.svg#i-castle"></use></svg><span id="myTeamLabel">未選擇隊伍</span>
     </header>
 
     <div id="toast"></div>
@@ -101,8 +133,8 @@
     <main>
         <div class="left-zone">
             <div class="top-row">
-                <div class="mini-board" id="miniBoard">
-                    <div class="mini-board-title">🏰 即時戰況</div>
+                <div class="mini-board glass" id="miniBoard">
+                    <div class="mini-board-title"><svg class="ic"><use href="/icons.svg#i-swords"></use></svg>即時戰況</div>
                     <div class="mini-teams">
                         <div class="mini-team" id="miniRedBox">
                             <div class="mini-hp-text" style="color:#dc2626;">紅 <span id="miniRedHp">100</span></div>
@@ -116,57 +148,59 @@
                 </div>
 
                 <!-- 行動區：之後新增的 action 也放這裡 -->
-                <div class="action-panel">
-                    <button style="background:#dc2626;" id="actAttack" onclick="doAction('attack')" disabled>投石攻擊<br>1 AP</button>
-                    <!-- 💣 -->
-                    <button style="background:#2563eb;" id="actBuild" onclick="doAction('build')" disabled>加固城牆<br>1 AP</button>
-                    <!-- 🧱 -->
-                    <button style="background:#d97706;" id="actSandstorm" onclick="doAction('sandstorm')" disabled>沙塵暴干擾<br>2 AP </button>
-                    <!-- 🌪️ -->
+                <div class="action-panel glass">
+                    <button class="gbtn red" id="actAttack" onclick="doAction('attack')" disabled><svg class="ic"><use href="/icons.svg#i-bomb"></use></svg><span>投石攻擊<br>1 AP</span></button>
+                    <button class="gbtn blue" id="actBuild" onclick="doAction('build')" disabled><svg class="ic"><use href="/icons.svg#i-brick-wall"></use></svg><span>加固城牆<br>1 AP</span></button>
+                    <button class="gbtn amber" id="actSandstorm" onclick="doAction('sandstorm')" disabled><svg class="ic"><use href="/icons.svg#i-tornado"></use></svg><span>沙塵暴干擾<br>2 AP</span></button>
                 </div>
             </div>
 
-            <div class="question-box" id="questionBox">等待老師派發題目...</div>
+            <div class="question-box glass glass-strong" id="questionBox">等待老師派發題目...</div>
 
-            <div class="scratchpad-wrap">
-                <div class="scratch-hint" id="scratchHint">✏️ 計算紙（不會送出）</div>
-                <button class="clear-btn" onclick="clearCanvas()">清除草稿</button>
+            <div class="scratchpad-wrap glass">
+                <div class="scratch-hint" id="scratchHint"><svg class="ic"><use href="/icons.svg#i-pencil"></use></svg>計算紙（不會送出）</div>
+                <button class="clear-btn gbtn red" onclick="clearCanvas()"><svg class="ic"><use href="/icons.svg#i-eraser"></use></svg>清除草稿</button>
                 <canvas id="sketchpad"></canvas>
             </div>
         </div>
 
         <div class="right-zone">
-            <div class="stats-panel" id="myStats">
+            <div class="stats-panel glass" id="myStats">
                 <div class="stat-row">
-                    <span class="stat-label">城堡 HP</span>
+                    <span class="stat-label"><svg class="ic"><use href="/icons.svg#i-heart"></use></svg>城堡 HP</span>
                     <div class="stat-bar"><div class="stat-fill" id="hpFill"></div><span class="stat-value" id="hpVal">100</span></div>
                 </div>
                 <div class="stat-row">
-                    <span class="stat-label">城牆 SHD</span>
+                    <span class="stat-label"><svg class="ic"><use href="/icons.svg#i-shield"></use></svg>城牆 SHD</span>
                     <div class="stat-bar"><div class="stat-fill" id="wallFill"></div><span class="stat-value" id="wallVal">20</span></div>
                 </div>
                 <div class="stat-row">
-                    <span class="stat-label">行動點數 AP</span>
+                    <span class="stat-label"><svg class="ic"><use href="/icons.svg#i-zap"></use></svg>行動點數 AP</span>
                     <div class="stat-bar"><div class="stat-fill" id="apFill"></div><span class="stat-value" id="apVal">0</span></div>
                 </div>
             </div>
-            <div class="answer-display" id="ansDisplay"></div>
+            <div class="answer-display glass" id="ansDisplay"></div>
             <div class="input-area">
                 <div class="numpad" id="numpad">
-                    <button onclick="pressKey('7')">7</button><button onclick="pressKey('8')">8</button><button onclick="pressKey('9')">9</button>
-                    <button onclick="pressKey('4')">4</button><button onclick="pressKey('5')">5</button><button onclick="pressKey('6')">6</button>
-                    <button onclick="pressKey('1')">1</button><button onclick="pressKey('2')">2</button><button onclick="pressKey('3')">3</button>
-                    <button onclick="pressKey('-')">-</button><button onclick="pressKey('0')">0</button><button onclick="pressKey('/')">/</button>
-                    <button onclick="pressKey('.')">.</button><button onclick="backspace()">⌫</button><button onclick="clearAns()">C</button>
+                    <button class="key" onclick="pressKey('7')">7</button><button class="key" onclick="pressKey('8')">8</button><button class="key" onclick="pressKey('9')">9</button>
+                    <button class="key" onclick="pressKey('4')">4</button><button class="key" onclick="pressKey('5')">5</button><button class="key" onclick="pressKey('6')">6</button>
+                    <button class="key" onclick="pressKey('1')">1</button><button class="key" onclick="pressKey('2')">2</button><button class="key" onclick="pressKey('3')">3</button>
+                    <button class="key" onclick="pressKey('-')">-</button><button class="key" onclick="pressKey('0')">0</button><button class="key" onclick="pressKey('/')">/</button>
+                    <button class="key" onclick="pressKey('.')">.</button><button class="key" onclick="backspace()">⌫</button><button class="key" onclick="clearAns()">C</button>
                 </div>
                 <div class="choices" id="choiceContainer" style="display:none;"></div>
             </div>
-            <button class="submit-btn" id="submitBtn" onclick="submitAns()" disabled>等待題目...</button>
+            <button class="submit-btn gbtn green" id="submitBtn" onclick="submitAns()" disabled>等待題目...</button>
         </div>
     </main>
 
     <script>
         const socket = io();
+
+        // 單色圖示 (來源 /icons.svg)
+        function icon(name) {
+            return `<svg class="ic"><use href="/icons.svg#i-${name}"></use></svg>`;
+        }
         let myTeam = '';
         let currentAns = '';
 
@@ -179,30 +213,9 @@
             socket.emit('joinTeam', team);
         }
 
-        // 迷你沙堡繪製
-        // 外觀依「目前值 / 上限」的比例變化，上限由老師端設定
+        // 迷你沙堡繪製 (共用 castle.js，外觀依 HP / 城牆佔上限的比例變化)
         function renderMiniCastleSVG(hp, wall, color) {
-            const hpRatio = hp / STAT_MAX.hp;
-            const wallH = wall > 0 ? Math.max(4, 26 * Math.min(1, wall / Math.max(1, STAT_MAX.wall))) : 0;
-            const wallY = 70 - wallH;
-            return `
-            <svg class="mini-castle-svg" viewBox="0 0 100 78">
-                <ellipse cx="50" cy="72" rx="44" ry="5" fill="#d97706" />
-                ${hp === 0
-                    ? `<path d="M18 72 Q50 52 82 72 Z" fill="#f59e0b" />`
-                    : `
-                        <rect x="30" y="32" width="40" height="40" fill="#fcd34d" stroke="#b45309" stroke-width="2"/>
-                        ${hpRatio > 0.7 ? `
-                            <rect x="16" y="38" width="14" height="34" fill="#fbbf24" stroke="#b45309" stroke-width="2"/>
-                            <polygon points="14,38 23,24 32,38" fill="${color}"/>
-                            <rect x="70" y="38" width="14" height="34" fill="#fbbf24" stroke="#b45309" stroke-width="2"/>
-                            <polygon points="68,38 77,24 86,38" fill="${color}"/>
-                        ` : ''}
-                        <polygon points="50,14 62,32 38,32" fill="${color}"/>
-                        ${wall > 0 ? `<rect x="12" y="${wallY}" width="76" height="${wallH}" rx="2" fill="rgba(120,113,108,0.85)" stroke="#44403c" stroke-width="1.5"/>` : ''}
-                    `
-                }
-            </svg>`;
+            return CastleArt.render({ hp, maxHp: STAT_MAX.hp, wall, maxWall: STAT_MAX.wall, color, className: 'mini-castle-svg' });
         }
 
         // 草稿紙初始化
@@ -249,13 +262,13 @@
         function updateSubmitBtn(remaining) {
             const btn = document.getElementById('submitBtn');
             const labels = {
-                none: '等待題目...',
-                open: '送出作答', // 🆗 
-                cooldown: `⏳ 答錯冷卻中 ${remaining ?? ''} 秒`,
-                waiting: '⏳ 等待老師批改...',
-                done: '🎉 已答對！'
+                none: icon('clock') + '等待題目...',
+                open: icon('send') + '送出作答',
+                cooldown: icon('hourglass') + `答錯冷卻中 ${remaining ?? ''} 秒`,
+                waiting: icon('hourglass') + '等待老師批改...',
+                done: icon('party-popper') + '已答對！'
             };
-            btn.innerText = labels[answerState];
+            btn.innerHTML = labels[answerState];
             btn.disabled = answerState !== 'open';
         }
 
@@ -283,7 +296,7 @@
         function showToast(msg, color = '#16a34a', ms = 2500) {
             const t = document.getElementById('toast');
             t.innerText = msg;
-            t.style.background = color;
+            t.style.background = color + 'd9'; // 加一點透明度
             t.style.display = 'block';
             clearTimeout(toastTimer);
             toastTimer = setTimeout(() => t.style.display = 'none', ms);
@@ -314,6 +327,7 @@
                 cBox.innerHTML = '';
                 q.options.forEach((opt, i) => {
                     const b = document.createElement('button');
+                    b.className = 'key';
                     b.innerHTML = `<span class="choice-label">${String.fromCharCode(65 + i)}.</span>${opt}`;
                     b.onclick = () => selectChoice(i);
                     cBox.appendChild(b);
@@ -323,8 +337,8 @@
                 cBox.style.display = 'none';
             }
 
-            document.getElementById('scratchHint').innerText =
-                q.type === 'manual' ? '✏️ 手寫作答區（會連同答案一起送出）' : '✏️ 計算紙（不會送出）';
+            document.getElementById('scratchHint').innerHTML = icon('pencil') +
+                (q.type === 'manual' ? '手寫作答區（會連同答案一起送出）' : '計算紙（不會送出）');
             window.MathJax?.typesetPromise?.(); // MathJax 載入失敗(例如沒網路)時不影響作答
             setState('open');
         });
@@ -353,7 +367,7 @@
                 const apMsg = earnedAP > 0 ? `獲得 ${earnedAP} 點行動點數！` : '行動點數已達上限，快使用技能吧！';
                 showToast(`答對了！(耗時 ${elapsedTime} 秒)\n${apMsg}${earnedAP > 0 && apFull ? '\n(AP 已滿)' : ''}`, '#16a34a', 3500); // ✅ 
             } else {
-                showToast(cooldown > 0 ? `答案不正確！冷卻 ${cooldown} 秒後再試` : '❌ 答案不正確，請重新計算！', '#dc2626'); // ❌ 
+                showToast(cooldown > 0 ? `答案不正確！冷卻 ${cooldown} 秒後再試` : '答案不正確，請重新計算！', '#dc2626'); // ❌ 
                 startCooldown(cooldown);
             }
         });
@@ -365,7 +379,7 @@
 
         socket.on('waitingManualGrade', ({ elapsedTime }) => {
             setState('waiting');
-            showToast(`⏳ 已送出作答！(耗時 ${elapsedTime} 秒)\n等待老師批改中...`, '#2563eb');
+            showToast(`已送出作答！(耗時 ${elapsedTime} 秒)\n等待老師批改中...`, '#2563eb');
         });
 
         // 數值上限：由老師端「遊戲設定」決定，伺服器同步過來
@@ -431,4 +445,4 @@
         });
     </script>
 </body>
-</html>
+</html>

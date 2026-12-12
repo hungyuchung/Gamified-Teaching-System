@@ -116,11 +116,11 @@ const DEFAULT_SETTINGS = {
     maxHp: 100,         // 城堡 HP 上限 (重置後從上限開始)
     maxWall: 100,       // 城牆 SHD 上限
     maxAp: 10,          // 行動點數 AP 上限
+    attackDamage: 20,   // 投石攻擊傷害 (先扣城牆，再扣 HP)
+    buildAmount: 15,    // 加固城牆每次增加的數值
     hideCorrectOnBoard: true // 大螢幕：答對 / 待批改的答案先隱藏，雙方都答對後才公開
 };
 const START_WALL = 20;  // 開局城牆值 (不超過城牆上限)
-const ATTACK_DAMAGE = 20;
-const BUILD_AMOUNT = 15;
 
 let settings = { ...DEFAULT_SETTINGS };
 if (fs.existsSync(SETTINGS_FILE)) {
@@ -331,6 +331,8 @@ io.on('connection', (socket) => {
             maxHp: toInt(next.maxHp, 1, 9999, settings.maxHp),
             maxWall: toInt(next.maxWall, 0, 9999, settings.maxWall),
             maxAp: toInt(next.maxAp, 1, 99, settings.maxAp),
+            attackDamage: toInt(next.attackDamage, 1, 9999, settings.attackDamage),
+            buildAmount: toInt(next.buildAmount, 1, 9999, settings.buildAmount),
             hideCorrectOnBoard: next.hideCorrectOnBoard === undefined ? settings.hideCorrectOnBoard : !!next.hideCorrectOnBoard
         };
         saveSettings();
@@ -355,7 +357,7 @@ io.on('connection', (socket) => {
 
         if (action === 'attack' && me.ap >= 1) {
             me.ap -= 1;
-            let dmg = ATTACK_DAMAGE;
+            let dmg = settings.attackDamage;
             // 先扣城牆，再扣城堡本體
             if (enemy.wall > 0) {
                 const absorb = Math.min(enemy.wall, dmg);
@@ -366,7 +368,7 @@ io.on('connection', (socket) => {
         } else if (action === 'build' && me.ap >= 1 && me.wall < settings.maxWall) {
             // 城牆已滿時不能加固
             me.ap -= 1;
-            me.wall = Math.min(settings.maxWall, me.wall + BUILD_AMOUNT);
+            me.wall = Math.min(settings.maxWall, me.wall + settings.buildAmount);
         } else if (action === 'sandstorm' && me.ap >= 2) {
             me.ap -= 2;
             io.emit('triggerSandstorm', { target: enemyName });
