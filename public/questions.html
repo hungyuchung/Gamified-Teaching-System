@@ -7,19 +7,25 @@
     <script src="/socket.io/socket.io.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
     <link rel="stylesheet" href="/teacher-common.css">
+    <!-- 引入 Flaticon Regular Rounded 樣式庫 -->
+    <link rel='stylesheet' href='https://flaticon.com'>
 </head>
 <body>
     <nav class="topnav">
         <span class="brand">🏰 沙子城堡數學對戰</span>
-        <a href="/teacher.html">⚙️ 遊戲設定與控場</a>
-        <a href="/questions.html" class="active">📚 題目管理</a>
-        <a href="/board.html" target="_blank">📺 開啟大螢幕</a>
+        <a href="/teacher.html">遊戲設定與控場</a>
+        <!-- ⚙️  -->
+        <a href="/questions.html" class="active">題目管理</a>
+        <!-- 📚  -->
+        <a href="/board.html" target="_blank">開啟觀戰視窗</a>
+        <!-- 📺  -->
     </nav>
 
     <main class="cols">
         <!-- 左：新增 / 編輯題目 -->
         <section class="panel" style="flex: 0 0 440px;">
-            <h2 id="formTitle">➕ 新增題目</h2>
+            <h2 id="formTitle">新增題目</h2>
+            <!-- ➕  -->
             <div class="panel-body">
                 <form id="qForm">
                     <label>題庫標籤（班級 / 年級 / 單元）</label>
@@ -57,7 +63,8 @@
                     </div>
 
                     <div class="q-actions" style="margin-top:14px;">
-                        <button type="submit" id="submitBtn" class="ok">💾 儲存至題庫</button>
+                        <button type="submit" id="submitBtn" class="ok"><i class="fi fi-rr-disk"></i>儲存至題庫</button>
+                        <!-- 💾  -->
                         <button type="button" id="cancelEditBtn" class="ghost" style="display:none;" onclick="resetForm()">取消編輯</button>
                     </div>
                     <p id="formMsg" class="hint" style="min-height:1.2em;"></p>
@@ -67,7 +74,8 @@
 
         <!-- 右：題庫列表 -->
         <section class="panel">
-            <h2>📚 題庫列表</h2>
+            <h2>題庫列表</h2>
+            <!-- 📚  -->
             <div class="toolbar">
                 <select id="bankFilter"></select>
                 <input type="search" id="searchBox" placeholder="搜尋題目文字..." oninput="renderQuestions()">
@@ -120,8 +128,8 @@
             document.getElementById('qAnswer').value = '';
             document.getElementById('removeImage').checked = false;
             document.getElementById('currentImageBox').style.display = 'none';
-            document.getElementById('formTitle').innerText = '➕ 新增題目';
-            document.getElementById('submitBtn').innerText = '💾 儲存至題庫';
+            document.getElementById('formTitle').innerText = '新增題目'; // ➕ 
+            document.getElementById('submitBtn').innerText = '儲存至題庫'; // 💾 
             document.getElementById('cancelEditBtn').style.display = 'none';
             toggleFields();
             renderQuestions();
@@ -141,8 +149,8 @@
             const imgBox = document.getElementById('currentImageBox');
             imgBox.style.display = q.image ? 'block' : 'none';
             document.getElementById('currentImage').src = q.image || '';
-            document.getElementById('formTitle').innerText = '✏️ 編輯題目';
-            document.getElementById('submitBtn').innerText = '💾 儲存修改';
+            document.getElementById('formTitle').innerText = '編輯題目'; // ✏️ 
+            document.getElementById('submitBtn').innerText = '儲存修改'; // 💾 
             document.getElementById('cancelEditBtn').style.display = 'inline-block';
             toggleFields();
             if (q.type === 'choice') refreshAnswerChoices(q.answer);
@@ -197,12 +205,12 @@
                     ${q.type === 'choice' ? `<div class="q-opts">${q.options.map((o, i) => `<span>${String.fromCharCode(65 + i)}. ${o}</span>`).join('')}</div>` : ''}
                     ${q.image ? `<img src="${q.image}" class="q-img">` : ''}
                     <div class="q-actions">
-                        <button onclick="startEdit(${q.id})">✏️ 編輯</button>
-                        <button onclick="deleteQ(${q.id})" class="danger">🗑️ 刪除</button>
+                        <button onclick="startEdit(${q.id})">編輯</button>
+                        <button onclick="deleteQ(${q.id})" class="danger">刪除</button>
                         ${q.type !== 'manual' ? `<span class="hint">答案：${escapeHtml(q.answer)}</span>` : ''}
                     </div>
                 </div>`).join('') : '<p class="hint">沒有符合的題目。</p>';
-            typeset(box);
+            typeset(box); // ✏️ 🗑️ 
         }
 
         function applyQuestions(list) {
