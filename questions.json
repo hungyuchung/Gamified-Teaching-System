@@ -2,15 +2,62 @@
   {
     "id": 1,
     "type": "input",
-    "text": "計算：$$3x + 5 = 20$$，請問 $$x$$ 是多少？",
+    "text": "計算：$$3x + 5 = 20$$，請問$$x$$是多少？",
     "options": [],
     "answer": "5",
-    "image": ""
+    "image": "",
+    "bank": "未分類"
   },
   {
-    "id": 1796891105530,
+    "id": 1796904718718,
+    "type": "input",
+    "text": "3x=6，請問x",
+    "options": [],
+    "answer": "2",
+    "image": "",
+    "bank": "未分類"
+  },
+  {
+    "id": 1796904756206,
+    "type": "input",
+    "text": "5x=15",
+    "options": [],
+    "answer": "3",
+    "image": "",
+    "bank": "未分類"
+  },
+  {
+    "id": 1796904791592,
+    "type": "input",
+    "text": "幾月？",
+    "options": [],
+    "answer": "12",
+    "image": "",
+    "bank": "未分類"
+  },
+  {
+    "id": 1796904872623,
+    "type": "input",
+    "text": "1",
+    "options": [],
+    "answer": "1",
+    "image": "",
+    "bank": "未分類"
+  },
+  {
+    "id": 1796968947522,
+    "type": "manual",
+    "text": "寫\"我\"",
+    "options": [],
+    "answer": "",
+    "image": "",
+    "bank": "未分類"
+  },
+  {
+    "id": 1797058211535,
+    "bank": "未分類",
     "type": "choice",
-    "text": "你是：？",
+    "text": "選1",
     "options": [
       "1",
       "2",
@@ -21,80 +68,17 @@
     "image": ""
   },
   {
-    "id": 1796891183949,
-    "type": "input",
-    "text": "我是：？",
+    "id": 1797058329803,
+    "bank": "未分類",
+    "type": "choice",
+    "text": "選2",
     "options": [
       "1",
       "2",
       "3",
-      "0"
+      "4"
     ],
-    "answer": "0",
-    "image": ""
-  },
-  {
-    "id": 1796904595801,
-    "type": "input",
-    "text": "今天的日期",
-    "options": [],
-    "answer": "10",
-    "image": ""
-  },
-  {
-    "id": 1796904718718,
-    "type": "input",
-    "text": "3x=6",
-    "options": [],
     "answer": "2",
-    "image": ""
-  },
-  {
-    "id": 1796904756206,
-    "type": "input",
-    "text": "5x=15",
-    "options": [],
-    "answer": "3",
-    "image": ""
-  },
-  {
-    "id": 1796904791592,
-    "type": "input",
-    "text": "幾月？",
-    "options": [],
-    "answer": "12",
-    "image": ""
-  },
-  {
-    "id": 1796904836072,
-    "type": "input",
-    "text": "這邊幾個人",
-    "options": [],
-    "answer": "4",
-    "image": ""
-  },
-  {
-    "id": 1796904872623,
-    "type": "input",
-    "text": "1",
-    "options": [],
-    "answer": "1",
-    "image": ""
-  },
-  {
-    "id": 1796968724567,
-    "type": "input",
-    "text": "今天星期幾",
-    "options": [],
-    "answer": "5",
-    "image": ""
-  },
-  {
-    "id": 1796968947522,
-    "type": "manual",
-    "text": "寫\"我\"",
-    "options": [],
-    "answer": "",
     "image": ""
   }
 ]
