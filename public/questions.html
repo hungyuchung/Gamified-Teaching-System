@@ -4,42 +4,77 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>題目管理</title>
-    <link rel="stylesheet" href="/glass.css">
-    <link rel="stylesheet" href="/teacher-common.css">
+    <link rel="stylesheet" href="/css/glass.css">
+    <link rel="stylesheet" href="/css/teacher.css">
+    <link rel="stylesheet" href="/css/questions.css">
     <script src="/socket.io/socket.io.js"></script>
-    <!-- MathJax 改為 async：在背景載入，不會卡住畫面顯示 -->
-    <script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <script src="/js/common.js"></script>
+    <!-- 數學式排版：從本機伺服器載入 (沒有網路也能用)，async 在背景載入不卡畫面 -->
+    <script src="/js/mathjax-config.js"></script>
+    <script async src="/vendor/mathjax/tex-mml-chtml.js"></script>
 </head>
 <body>
     <div class="bg-orbs"><span></span><span></span><span></span></div>
 
     <nav class="topnav glass">
-        <span class="brand"><svg class="ic"><use href="/icons.svg#i-castle"></use></svg>沙子城堡數學對戰</span>
-        <a href="/teacher.html"><svg class="ic"><use href="/icons.svg#i-settings"></use></svg>遊戲設定與控場</a>
-        <a href="/questions.html" class="active"><svg class="ic"><use href="/icons.svg#i-library"></use></svg>題目管理</a>
-        <a href="/board.html" target="_blank"><svg class="ic"><use href="/icons.svg#i-monitor"></use></svg>開啟觀戰視窗</a>
+        <span class="brand"><svg class="ic"><use href="/assets/icons.svg#i-castle"></use></svg>沙子城堡數學對戰</span>
+        <a href="/teacher.html"><svg class="ic"><use href="/assets/icons.svg#i-settings"></use></svg>遊戲設定與控場</a>
+        <a href="/questions.html" class="active"><svg class="ic"><use href="/assets/icons.svg#i-library"></use></svg>題目管理</a>
+        <a href="/board.html" target="_blank"><svg class="ic"><use href="/assets/icons.svg#i-monitor"></use></svg>開啟觀戰視窗</a>
+
+        <!-- 檢視切換：只看表單 / 只看題庫 / 並排 -->
+        <div class="view-tabs">
+            <button data-view="form"><svg class="ic"><use href="/assets/icons.svg#i-square-pen"></use></svg>新增題目</button>
+            <button data-view="list"><svg class="ic"><use href="/assets/icons.svg#i-library"></use></svg>題庫列表</button>
+            <button data-view="split"><svg class="ic"><use href="/assets/icons.svg#i-columns"></use></svg>並排顯示</button>
+        </div>
     </nav>
 
-    <main class="cols">
+    <main class="cols" id="qMain" data-view="split">
         <!-- 左：新增 / 編輯題目 -->
-        <section class="panel glass" style="flex: 0 0 440px;">
-            <h2 id="formTitle"><svg class="ic"><use href="/icons.svg#i-plus"></use></svg>新增題目</h2>
+        <section class="panel glass form-panel">
+            <h2 id="formTitle"><svg class="ic"><use href="/assets/icons.svg#i-plus"></use></svg>新增題目</h2>
             <div class="panel-body">
-                <form id="qForm">
-                    <label>題庫標籤（班級 / 年級 / 單元）</label>
-                    <input type="text" id="qBank" list="bankList" placeholder="例：七年級上、三年二班；留空為「未分類」">
-                    <datalist id="bankList"></datalist>
-
-                    <label>題型</label>
-                    <select id="qType" onchange="toggleFields()">
-                        <option value="input">簡答輸入題（自動批改數字 / 分數）</option>
-                        <option value="choice">選擇題（自動批改）</option>
-                        <option value="manual">老師手動批改（記錄時間 + 觀看學生手寫）</option>
-                    </select>
+                <form id="qForm" class="q-form">
+                    <div class="grid2">
+                        <div>
+                            <label>題庫標籤</label>
+                            <input type="text" id="qBank" list="bankList" placeholder="例：七年級上；留空為「未分類」">
+                            <datalist id="bankList"></datalist>
+                        </div>
+                        <div>
+                            <label>科目</label>
+                            <select id="qSubject">
+                                <option value="math">數學</option>
+                                <option value="science">自然</option>
+                                <option value="language">語文</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label>題型</label>
+                            <select id="qType">
+                                <option value="input">簡答題（自動批改）</option>
+                                <option value="choice">選擇題（自動批改）</option>
+                                <option value="manual">手動批改（看學生手寫）</option>
+                            </select>
+                        </div>
+                        <div id="answerModeField">
+                            <label>學生作答方式</label>
+                            <select id="qAnswerMode">
+                                <option value="numpad">數字鍵盤</option>
+                                <option value="text">文字輸入（iPad 鍵盤）</option>
+                            </select>
+                        </div>
+                    </div>
 
                     <label>題目內容</label>
-                    <p class="hint">可用 $$包裹LaTeX公式$$，例：$$\frac{3}{4} + \frac{1}{2}$$</p>
-                    <textarea id="qText" rows="4" required></textarea>
+                    <div class="editor-toolbar math-only">
+                        <button type="button" class="gbtn blue" data-math-target="qText">
+                            <svg class="ic"><use href="/assets/icons.svg#i-sigma"></use></svg>插入算式
+                        </button>
+                        <span class="hint">用算式編輯器輸入分數、根號、次方、化學式…；游標放在已插入的算式上再按一次可以修改。</span>
+                    </div>
+                    <textarea id="qText" rows="4" required placeholder="輸入題目文字"></textarea>
 
                     <label>題目圖片（選填）</label>
                     <div id="currentImageBox" style="display:none;">
@@ -48,21 +83,35 @@
                     </div>
                     <input type="file" id="qImage" accept="image/*">
 
-                    <div id="choiceFields" style="display:none;">
-                        <label>選項（用逗號分隔，數量不限）</label>
-                        <input type="text" id="qOptions" placeholder="例：12, 24, 36, 48" oninput="refreshAnswerChoices()">
-                        <label>正確選項</label>
-                        <select id="qAnswerChoice"></select>
+                    <!-- 選擇題：每個選項一列，圓點選正確答案 -->
+                    <div id="choiceFields" class="sub-section">
+                        <label>選項（點左邊圓點設定正確答案）</label>
+                        <div id="optionList"></div>
+                        <button type="button" class="gbtn ghost" id="addOptionBtn">
+                            <svg class="ic"><use href="/assets/icons.svg#i-plus"></use></svg>新增選項
+                        </button>
                     </div>
 
-                    <div id="answerField">
-                        <label>標準答案</label>
-                        <input type="text" id="qAnswer" placeholder="學生需輸入完全相同的內容才算答對">
+                    <!-- 簡答題：可接受多個答案 -->
+                    <div id="answerFields" class="sub-section">
+                        <label>可接受的答案（符合任一個就算對）</label>
+                        <div id="answerList"></div>
+                        <button type="button" class="gbtn ghost" id="addAnswerBtn">
+                            <svg class="ic"><use href="/assets/icons.svg#i-plus"></use></svg>新增可接受答案
+                        </button>
+                        <div class="checks">
+                            <label class="check"><input type="checkbox" id="qIgnoreCase"> 忽略英文大小寫</label>
+                            <label class="check"><input type="checkbox" id="qIgnoreSpaces"> 忽略所有空白</label>
+                        </div>
+                        <p class="hint">全形 / 半形字元一律視為相同（例：「５」=「5」）。</p>
                     </div>
+
+                    <label>預覽（學生看到的樣子）</label>
+                    <div id="preview" class="preview"></div>
 
                     <div class="q-actions" style="margin-top:14px;">
-                        <button type="submit" id="submitBtn" class="gbtn green"><svg class="ic"><use href="/icons.svg#i-save"></use></svg>儲存至題庫</button>
-                        <button type="button" id="cancelEditBtn" class="gbtn ghost" style="display:none;" onclick="resetForm()"><svg class="ic"><use href="/icons.svg#i-x"></use></svg>取消編輯</button>
+                        <button type="submit" id="submitBtn" class="gbtn green"><svg class="ic"><use href="/assets/icons.svg#i-save"></use></svg>儲存至題庫</button>
+                        <button type="button" id="cancelEditBtn" class="gbtn ghost" style="display:none;"><svg class="ic"><use href="/assets/icons.svg#i-x"></use></svg>取消編輯</button>
                     </div>
                     <p id="formMsg" class="hint" style="min-height:1.2em;"></p>
                 </form>
@@ -70,155 +119,31 @@
         </section>
 
         <!-- 右：題庫列表 -->
-        <section class="panel glass">
-            <h2><svg class="ic"><use href="/icons.svg#i-library"></use></svg>題庫列表</h2>
+        <section class="panel glass list-panel">
+            <h2><svg class="ic"><use href="/assets/icons.svg#i-library"></use></svg>題庫列表</h2>
             <div class="toolbar">
                 <select id="bankFilter"></select>
-                <input type="search" id="searchBox" placeholder="搜尋題目文字..." oninput="renderQuestions()">
+                <input type="search" id="searchBox" placeholder="搜尋題目文字...">
             </div>
             <div class="panel-body" id="questionList"></div>
         </section>
     </main>
 
-    <script src="/teacher-common.js"></script>
-    <script>
-        const socket = io();
-        let allQuestions = [];
-        let editingId = null;
+    <!-- 算式編輯器 (MathLive)：浮在畫面上方，下方會出現數學鍵盤 -->
+    <div id="mathEditor" class="math-editor" hidden>
+        <div class="math-editor-box glass glass-strong">
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-sigma"></use></svg>算式編輯器</h3>
+            <math-field id="mathField"></math-field>
+            <p class="hint">可以點下方的數學鍵盤，也可以直接用電腦鍵盤：<b>/</b> 分數、<b>^</b> 次方、<b>_</b> 下標、輸入 <b>sqrt</b> 根號、<b>pi</b> 圓周率。</p>
+            <div class="q-actions">
+                <button type="button" class="gbtn green" id="mathInsertBtn"><svg class="ic"><use href="/assets/icons.svg#i-check"></use></svg>插入</button>
+                <button type="button" class="gbtn ghost" id="mathCancelBtn"><svg class="ic"><use href="/assets/icons.svg#i-x"></use></svg>取消</button>
+            </div>
+        </div>
+    </div>
 
-        function splitOptions(text) {
-            return text.split(/[,，、]/).map(s => s.trim()).filter(Boolean);
-        }
-
-        function toggleFields() {
-            const type = document.getElementById('qType').value;
-            document.getElementById('choiceFields').style.display = type === 'choice' ? 'block' : 'none';
-            document.getElementById('answerField').style.display = type === 'input' ? 'block' : 'none';
-            if (type === 'choice') refreshAnswerChoices();
-        }
-
-        // 選擇題的正確答案改用下拉選單，避免打錯字造成永遠判錯
-        function refreshAnswerChoices(selected) {
-            const sel = document.getElementById('qAnswerChoice');
-            const prev = selected ?? sel.value;
-            const opts = splitOptions(document.getElementById('qOptions').value);
-            sel.innerHTML = opts.length
-                ? opts.map((o, i) => `<option value="${escapeHtml(o)}">${String.fromCharCode(65 + i)}. ${escapeHtml(o)}</option>`).join('')
-                : '<option value="">（請先輸入選項）</option>';
-            if (opts.includes(prev)) sel.value = prev;
-        }
-
-        function showMsg(text, color = '#16a34a') {
-            const m = document.getElementById('formMsg');
-            m.innerText = text;
-            m.style.color = color;
-            setTimeout(() => { if (m.innerText === text) m.innerText = ''; }, 2500);
-        }
-
-        // 儲存後只清空題目內容，題庫與題型保留，方便連續出同類題目
-        function resetForm() {
-            editingId = null;
-            document.getElementById('qText').value = '';
-            document.getElementById('qImage').value = '';
-            document.getElementById('qOptions').value = '';
-            document.getElementById('qAnswer').value = '';
-            document.getElementById('removeImage').checked = false;
-            document.getElementById('currentImageBox').style.display = 'none';
-            document.getElementById('formTitle').innerHTML = icon('plus') + '新增題目';
-            document.getElementById('submitBtn').innerHTML = icon('save') + '儲存至題庫';
-            document.getElementById('cancelEditBtn').style.display = 'none';
-            toggleFields();
-            renderQuestions();
-        }
-
-        function startEdit(id) {
-            const q = allQuestions.find(x => x.id === id);
-            if (!q) return;
-            editingId = id;
-            document.getElementById('qBank').value = q.bank;
-            document.getElementById('qType').value = q.type;
-            document.getElementById('qText').value = q.text;
-            document.getElementById('qOptions').value = q.options.join(', ');
-            document.getElementById('qAnswer').value = q.type === 'input' ? q.answer : '';
-            document.getElementById('qImage').value = '';
-            document.getElementById('removeImage').checked = false;
-            const imgBox = document.getElementById('currentImageBox');
-            imgBox.style.display = q.image ? 'block' : 'none';
-            document.getElementById('currentImage').src = q.image || '';
-            document.getElementById('formTitle').innerHTML = icon('square-pen') + '編輯題目';
-            document.getElementById('submitBtn').innerHTML = icon('save') + '儲存修改';
-            document.getElementById('cancelEditBtn').style.display = 'inline-block';
-            toggleFields();
-            if (q.type === 'choice') refreshAnswerChoices(q.answer);
-            renderQuestions();
-        }
-
-        async function deleteQ(id) {
-            const q = allQuestions.find(x => x.id === id);
-            if (!q || !confirm(`確定要刪除這題嗎？\n\n${q.text.slice(0, 60)}`)) return;
-            await fetch(`/api/questions/${id}`, { method: 'DELETE' });
-            if (editingId === id) resetForm();
-            showMsg('已刪除');
-        }
-
-        document.getElementById('qForm').onsubmit = async (e) => {
-            e.preventDefault();
-            const type = document.getElementById('qType').value;
-            const options = splitOptions(document.getElementById('qOptions').value);
-            let answer = '';
-            if (type === 'input') answer = document.getElementById('qAnswer').value.trim();
-            if (type === 'choice') answer = document.getElementById('qAnswerChoice').value;
-
-            if (type === 'choice' && options.length < 2) return showMsg('選擇題至少需要 2 個選項', '#dc2626');
-            if (type !== 'manual' && !answer) return showMsg('請填寫標準答案', '#dc2626');
-
-            const formData = new FormData();
-            formData.append('bank', document.getElementById('qBank').value.trim());
-            formData.append('type', type);
-            formData.append('text', document.getElementById('qText').value);
-            formData.append('answer', answer);
-            formData.append('options', JSON.stringify(type === 'choice' ? options : []));
-            formData.append('removeImage', document.getElementById('removeImage').checked);
-            const file = document.getElementById('qImage').files[0];
-            if (file) formData.append('image', file);
-
-            const url = editingId ? `/api/questions/${editingId}` : '/api/questions';
-            const res = await fetch(url, { method: editingId ? 'PUT' : 'POST', body: formData });
-            if (!res.ok) return showMsg('儲存失敗，請重試', '#dc2626');
-            showMsg(editingId ? '已儲存修改' : '已新增至題庫');
-            resetForm();
-        };
-
-        function renderQuestions() {
-            const list = filterQuestions(allQuestions,
-                document.getElementById('bankFilter').value,
-                document.getElementById('searchBox').value);
-            const box = document.getElementById('questionList');
-            box.innerHTML = list.length ? list.map(q => `
-                <div class="q-item ${q.id === editingId ? 'editing' : ''}">
-                    <div class="q-tags">${typeTag(q.type)}${bankTag(q.bank)}</div>
-                    <div class="q-text">${q.text}</div>
-                    ${q.type === 'choice' ? `<div class="q-opts">${q.options.map((o, i) => `<span>${String.fromCharCode(65 + i)}. ${o}</span>`).join('')}</div>` : ''}
-                    ${q.image ? `<img src="${q.image}" class="q-img">` : ''}
-                    <div class="q-actions">
-                        <button onclick="startEdit(${q.id})" class="gbtn blue">${icon('square-pen')}編輯</button>
-                        <button onclick="deleteQ(${q.id})" class="gbtn red">${icon('trash-2')}刪除</button>
-                        ${q.type !== 'manual' ? `<span class="hint">答案：${escapeHtml(q.answer)}</span>` : ''}
-                    </div>
-                </div>`).join('') : '<p class="hint">沒有符合的題目。</p>';
-            typeset(box);
-        }
-
-        function applyQuestions(list) {
-            allQuestions = list;
-            fillBankFilter(document.getElementById('bankFilter'), allQuestions);
-            document.getElementById('bankList').innerHTML =
-                bankNames(allQuestions).map(n => `<option value="${escapeHtml(n)}">`).join('');
-            renderQuestions();
-        }
-        socket.on('questionsUpdated', applyQuestions);
-        fetch('/api/questions').then(r => r.json()).then(applyQuestions);
-        toggleFields();
-    </script>
+    <script src="/vendor/mathlive/mathlive.min.js"></script>
+    <script src="/js/teacher-common.js"></script>
+    <script src="/js/questions.js"></script>
 </body>
 </html>

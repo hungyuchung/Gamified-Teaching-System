@@ -11,6 +11,19 @@ const io = new Server(server, { maxHttpBufferSize: 5e6 }); // 允許傳輸手寫
 
 app.use(express.static('public'));
 app.use(express.json());
+// 數學相關套件由本機提供 (npm install 時下載)，教室沒有網路也能使用
+app.use('/vendor/mathjax', express.static(path.join(__dirname, 'node_modules', 'mathjax', 'es5')));
+app.use('/vendor/mathlive', express.static(path.join(__dirname, 'node_modules', 'mathlive')));
+
+// ===== 資料存放位置：data/ 資料夾 =====
+const DATA_DIR = path.join(__dirname, 'data');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+// 舊版把資料放在專案根目錄：自動搬到 data/
+for (const name of ['questions.json', 'settings.json']) {
+    const oldPath = path.join(__dirname, name);
+    const newPath = path.join(DATA_DIR, name);
+    if (fs.existsSync(oldPath) && !fs.existsSync(newPath)) fs.renameSync(oldPath, newPath);
+}
 
 // 設定圖片上傳儲存位置 (資料夾不存在時自動建立)
 const UPLOAD_DIR = path.join(__dirname, 'public', 'uploads');
@@ -29,42 +42,99 @@ function removeUploadedImage(imageUrl) {
 }
 
 // ===== 題庫 =====
-const DB_FILE = 'questions.json';
+// 題目欄位：
+//   bank         題庫標籤 (班級 / 年級 / 單元)
+//   subject      科目：math 數學 / science 自然 / language 語文
+//   type         題型：input 簡答 / choice 選擇 / manual 手動批改
+//   answerMode   學生作答方式 (簡答、手動批改)：numpad 數字鍵盤 / text 文字輸入
+//   text         題目內容 (可含 $算式$)
+//   options      選擇題選項
+//   answers      可接受的答案 (簡答可多個；選擇題為正確選項)
+//   ignoreCase   比對時忽略英文大小寫
+//   ignoreSpaces 比對時忽略所有空白
+//   image        題目圖片
+const DB_FILE = path.join(DATA_DIR, 'questions.json');
 const DEFAULT_BANK = '未分類';
+const SUBJECTS = ['math', 'science', 'language'];
 let questions = fs.existsSync(DB_FILE) ? JSON.parse(fs.readFileSync(DB_FILE)) : [
     {
         id: 1,
         bank: DEFAULT_BANK,
+        subject: 'math',
         type: 'input',
-        text: '計算：$$3x + 5 = 20$$，請問 $$x$$ 是多少？',
+        answerMode: 'numpad',
+        text: '計算：$3x + 5 = 20$，請問 $x$ 是多少？',
         options: [],
-        answer: '5',
+        answers: ['5'],
+        ignoreCase: false,
+        ignoreSpaces: false,
         image: ''
     }
 ];
-// 舊題目沒有題庫標籤時，歸入「未分類」
-questions.forEach(q => { if (!q.bank) q.bank = DEFAULT_BANK; });
+// 補齊舊版題目缺少的欄位
+function normalizeQuestion(q) {
+    q.bank = q.bank || DEFAULT_BANK;
+    q.subject = SUBJECTS.includes(q.subject) ? q.subject : 'math';
+    q.answerMode = q.answerMode === 'text' ? 'text' : 'numpad';
+    q.options = Array.isArray(q.options) ? q.options : [];
+    if (!Array.isArray(q.answers)) q.answers = q.answer ? [String(q.answer)] : [];
+    delete q.answer;
+    q.ignoreCase = !!q.ignoreCase;
+    q.ignoreSpaces = !!q.ignoreSpaces;
+    q.image = q.image || '';
+    return q;
+}
+questions.forEach(normalizeQuestion);
 
 function saveQuestions() {
     fs.writeFileSync(DB_FILE, JSON.stringify(questions, null, 2));
 }
 
+function parseJsonArray(text) {
+    try {
+        const v = JSON.parse(text || '[]');
+        return Array.isArray(v) ? v.map(x => String(x).trim()).filter(Boolean) : [];
+    } catch { return []; }
+}
+
 // 從表單資料整理出題目欄位
 function questionFromBody(body) {
-    let options = [];
-    try { options = body.options ? JSON.parse(body.options) : []; } catch { options = []; }
-    return {
-        bank: (body.bank || '').trim() || DEFAULT_BANK,
-        type: ['choice', 'input', 'manual'].includes(body.type) ? body.type : 'input',
+    const type = ['choice', 'input', 'manual'].includes(body.type) ? body.type : 'input';
+    return normalizeQuestion({
+        bank: (body.bank || '').trim(),
+        subject: body.subject,
+        type,
+        answerMode: body.answerMode,
         text: body.text || '',
-        options: Array.isArray(options) ? options.map(String) : [],
-        answer: body.answer || ''
-    };
+        options: type === 'choice' ? parseJsonArray(body.options) : [],
+        answers: type === 'manual' ? [] : parseJsonArray(body.answers),
+        ignoreCase: body.ignoreCase === 'true',
+        ignoreSpaces: body.ignoreSpaces === 'true'
+    });
+}
+
+// 比對答案：全形轉半形、去頭尾空白，再依題目設定忽略大小寫 / 空白
+function normalizeAnswer(text, q) {
+    let s = String(text ?? '').normalize('NFKC').trim();
+    if (q.ignoreSpaces) s = s.replace(/\s+/g, '');
+    if (q.ignoreCase) s = s.toLowerCase();
+    return s;
+}
+function isCorrectAnswer(q, answer) {
+    const given = normalizeAnswer(answer, q);
+    return given !== '' && q.answers.some(a => normalizeAnswer(a, q) === given);
+}
+
+// 傳給學生端 / 觀戰視窗的題目：拿掉答案，避免從瀏覽器看到
+function publicQuestion(q) {
+    if (!q) return null;
+    const { answers, ignoreCase, ignoreSpaces, ...rest } = q;
+    return rest;
 }
 
 function questionsChanged() {
     saveQuestions();
-    io.emit('questionsUpdated', questions);
+    io.to('teacher').emit('questionsUpdated', questions); // 含答案，只傳給老師端
 }
 
 // API: 取得題庫
@@ -110,7 +180,7 @@ app.delete('/api/questions/:id', (req, res) => {
 });
 
 // ===== 遊戲設定 (存在 settings.json，重開伺服器也會保留) =====
-const SETTINGS_FILE = 'settings.json';
+const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const DEFAULT_SETTINGS = {
     wrongCooldown: 5,   // 答錯冷卻秒數
     maxHp: 100,         // 城堡 HP 上限 (重置後從上限開始)
@@ -150,7 +220,7 @@ function publicState() {
     return {
         red: gameState.red,
         blue: gameState.blue,
-        currentQuestion: gameState.currentQuestion,
+        currentQuestion: publicQuestion(gameState.currentQuestion),
         settings
     };
 }
@@ -201,7 +271,7 @@ function startCooldown(team, elapsedTime) {
 // 學生重新連線 / 晚加入時，補送目前題目與作答狀態
 function sendTeamStatus(socket, team) {
     if (!gameState.currentQuestion) return;
-    socket.emit('newQuestion', gameState.currentQuestion);
+    socket.emit('newQuestion', publicQuestion(gameState.currentQuestion));
     const sub = gameState.submissions[team];
     const remainMs = gameState.cooldownUntil[team] - Date.now();
     if (sub?.isCorrect) socket.emit('teamStatus', 'done');
@@ -234,7 +304,7 @@ io.on('connection', (socket) => {
             sendManualSubs(socket);
         } else if (role === 'board') {
             socket.join('board');
-            if (gameState.currentQuestion) socket.emit('newQuestion', gameState.currentQuestion);
+            if (gameState.currentQuestion) socket.emit('newQuestion', publicQuestion(gameState.currentQuestion));
             socket.emit('boardSubmissions', boardView());
         }
     });
@@ -248,7 +318,7 @@ io.on('connection', (socket) => {
         gameState.submissions = {};
         gameState.cooldownUntil = { red: 0, blue: 0 };
         gameState.lastShown = {};
-        io.emit('newQuestion', q);
+        io.emit('newQuestion', publicQuestion(q));
         broadcastBoard();
         sendManualSubs();
     });
@@ -275,7 +345,7 @@ io.on('connection', (socket) => {
 
         // 如果是自動批改題型 (選擇題 / 簡答輸入)
         if (q.type !== 'manual') {
-            const isCorrect = ans.trim() !== '' && ans.trim() === String(q.answer).trim();
+            const isCorrect = isCorrectAnswer(q, ans);
 
             if (isCorrect) {
                 // 判斷是否為第一個答對者

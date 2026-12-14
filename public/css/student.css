@@ -1,0 +1,117 @@
+/* 學生端 (index.html) */
+* { user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+/* 版面固定在螢幕內，不可捲動 / 回彈 */
+html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+
+/* 隊伍配色：--team-dark 用於上方橫條 (深色)，背景為淺色漸層 + 光暈 (未選隊前為沙色) */
+body {
+    --team-dark: 146, 64, 14;
+    --bg: linear-gradient(135deg, #fef3c7 0%, #fde68a 50%, #fed7aa 100%);
+    --orb1: #fbbf24; --orb2: #fb923c; --orb3: #fde047;
+}
+body.team-red {
+    --team-dark: 153, 27, 27;
+    --bg: linear-gradient(135deg, #fee2e2 0%, #fecdd3 50%, #ffedd5 100%);
+    --orb1: #f87171; --orb2: #fb7185; --orb3: #fdba74;
+}
+body.team-blue {
+    --team-dark: 30, 58, 138;
+    --bg: linear-gradient(135deg, #dbeafe 0%, #e0e7ff 50%, #cffafe 100%);
+    --orb1: #60a5fa; --orb2: #818cf8; --orb3: #67e8f9;
+}
+body { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; }
+.bg-orbs span { opacity: 0.55; }
+button { touch-action: manipulation; cursor: pointer; font-family: inherit; }
+/* 輸入框必須允許選取，否則 iPad 無法打字 */
+input { -webkit-user-select: text; user-select: text; font-family: inherit; }
+
+/* 選隊畫面 */
+#teamSelect { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); color: white; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; gap: 22px; }
+#teamSelect h1 { display: flex; align-items: center; gap: 12px; margin: 0 0 6px; font-size: 36px; text-shadow: 0 2px 10px rgba(0,0,0,0.3); }
+.team-btn { font-size: 28px; padding: 20px 56px; border-radius: 20px; }
+
+header {
+    margin: 10px 10px 0; padding: 7px 16px; flex-shrink: 0;
+    display: flex; justify-content: center; align-items: center; gap: 8px;
+    font-size: 18px; font-weight: bold; letter-spacing: 2px; color: white;
+    background: rgba(var(--team-dark), 0.82) !important;
+}
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.4fr 1fr; padding: 10px; gap: 10px; }
+
+/* 左側：[即時戰況 + 行動] / 題目 / 手繪版 */
+.left-zone { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; }
+/* 左右兩側第一列同高：左為即時戰況 + 行動，右為我方數值 */
+.top-row, .stats-panel { height: clamp(84px, 15vh, 116px); flex-shrink: 0; }
+.top-row { display: flex; gap: 10px; }
+
+.mini-board {
+    width: clamp(150px, 19vw, 210px); flex-shrink: 0; overflow: hidden;
+    background: linear-gradient(180deg, rgba(186,230,253,0.85) 0%, rgba(186,230,253,0.85) 34%, rgba(253,230,138,0.85) 34%, rgba(245,158,11,0.85) 100%) !important;
+    padding: 4px 6px; display: flex; flex-direction: column;
+}
+.mini-board-title { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 12px; font-weight: bold; background: rgba(255,255,255,0.7); border-radius: 8px; padding: 1px; }
+.mini-teams { display: flex; justify-content: space-around; align-items: flex-end; flex: 1; min-height: 0; }
+.mini-team { display: flex; flex-direction: column; align-items: center; width: 48%; }
+.mini-hp-text { font-size: 11px; font-weight: bold; background: rgba(255,255,255,0.85); padding: 0 5px; border-radius: 6px; }
+.mini-castle-svg { width: 100%; max-width: 84px; height: clamp(34px, 7.5vh, 66px); overflow: visible; display: block; }
+@keyframes miniShake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+.mini-shake { animation: miniShake 0.35s ease; }
+
+/* 行動按鈕：文字與圖示大小跟著行動區寬度縮放 (container query)，視窗變小也不會超出按鈕 */
+.action-panel { flex: 1; min-width: 0; padding: 8px; display: flex; gap: 8px; container-type: inline-size; }
+.action-panel .gbtn { flex: 1; min-width: 0; flex-direction: column; gap: 2px; font-size: clamp(10px, 3.6cqi, 16px); line-height: 1.25; border-radius: 12px; padding: 4px 2px; overflow: hidden; }
+.action-panel .gbtn span { white-space: nowrap; }
+.action-panel .gbtn .ic { width: clamp(16px, 6cqi, 26px); height: clamp(16px, 6cqi, 26px); }
+
+.question-box { flex: 0 1 auto; min-height: 70px; max-height: 38%; overflow: auto; padding: 10px 14px; font-size: 20px; }
+.question-box img { max-height: 110px; max-width: 100%; margin-top: 6px; border-radius: 8px; }
+
+.scratchpad-wrap { flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--glass-bg-solid) !important; }
+.scratch-hint { position: absolute; left: 10px; top: 8px; display: flex; align-items: center; gap: 4px; font-size: 12px; color: #94a3b8; pointer-events: none; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.clear-btn { position: absolute; top: 8px; right: 8px; z-index: 2; padding: 5px 10px; font-size: 13px; }
+
+/* 右上：我方數值條 (綠色 = 擁有，白色 = 不足) */
+.stats-panel { padding: 8px 12px; display: flex; flex-direction: column; justify-content: space-between; container-type: inline-size; }
+.stat-row { display: flex; align-items: center; gap: 8px; }
+.stat-label { display: flex; align-items: center; gap: 4px; width: 34%; flex-shrink: 0; font-size: clamp(10px, 3.2cqi, 14px); font-weight: bold; color: #1e293b; white-space: nowrap; overflow: hidden; }
+.stat-label .ic { color: rgb(var(--team-dark)); }
+.stat-bar { position: relative; flex: 1; height: clamp(16px, 3.2vh, 24px); background: rgba(255,255,255,0.75); border: 1px solid rgba(255,255,255,0.9); border-radius: 12px; overflow: hidden; box-shadow: inset 0 1px 3px rgba(15,23,42,0.15); }
+.stat-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(180deg, #4ade80, #16a34a); border-radius: 12px; transition: width 0.4s ease; }
+.stat-value { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: clamp(10px, 3.2cqi, 14px); font-weight: bold; color: #0f172a; }
+
+/* 右側：作答欄 / 鍵盤或選項 / 送出 */
+.right-zone { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.answer-display { font-size: clamp(18px, 3.6vh, 26px); padding: 6px 14px; text-align: right; height: clamp(40px, 7vh, 56px); flex-shrink: 0; overflow: hidden; white-space: nowrap; background: var(--glass-bg-solid) !important; }
+.input-area { flex: 1; min-height: 0; }
+.numpad, .choices { height: 100%; display: grid; gap: 8px; }
+.numpad { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(5, minmax(0, 1fr)); }
+.key {
+    min-height: 0; min-width: 0; padding: 0;
+    font-size: clamp(16px, 3.4vh, 24px); font-weight: bold; color: var(--text); border-radius: 14px;
+    background: rgba(255,255,255,0.45); border: 1px solid rgba(255,255,255,0.7);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    box-shadow: 0 2px 8px rgba(15,23,42,0.08), inset 0 1px 0 rgba(255,255,255,0.6);
+    transition: background 0.1s, transform 0.1s;
+}
+.key:active { background: rgba(255,255,255,0.8); transform: scale(0.96); }
+.choices .key { font-size: 22px; padding: 4px 12px; overflow: hidden; border-width: 2px; }
+.choices .key.selected { border-color: #16a34a; background: rgba(220,252,231,0.85); box-shadow: 0 0 0 3px rgba(22,163,74,0.25); }
+.choice-label { color: rgb(var(--team-dark)); margin-right: 8px; }
+
+/* 文字作答 (語文科等) */
+.text-answer { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; text-align: center; color: var(--text-soft); }
+.text-answer > .ic { width: 40px; height: 40px; color: rgb(var(--team-dark)); }
+.text-answer input {
+    width: 100%; font-size: clamp(20px, 4vh, 30px); padding: 12px 16px; text-align: center;
+    border-radius: 14px; border: 2px solid rgba(var(--team-dark), 0.5); background: rgba(255,255,255,0.9); color: var(--text); outline: none;
+}
+.text-answer input:focus { border-color: rgb(var(--team-dark)); box-shadow: 0 0 0 4px rgba(var(--team-dark), 0.15); }
+.text-answer p { margin: 0; font-size: 14px; }
+
+.submit-btn { flex-shrink: 0; height: clamp(44px, 8vh, 64px); font-size: clamp(16px, 3vh, 22px) !important; border-radius: 16px !important; }
+.submit-btn .ic { width: 26px; height: 26px; }
+
+#toast { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); z-index: 60; padding: 12px 26px; border-radius: 16px; font-size: 20px; font-weight: bold; color: white; display: none; text-align: center; white-space: pre-line; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.4); box-shadow: 0 8px 28px rgba(0,0,0,0.22); }
+#sandstormOverlay { display: none; position: fixed; inset: 0; background: rgba(217, 119, 6, 0.7); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); z-index: 50; align-items: center; justify-content: center; gap: 14px; font-size: 32px; color: white; font-weight: bold; }
+#sandstormOverlay .ic { width: 48px; height: 48px; }

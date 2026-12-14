@@ -1,10 +1,10 @@
 {
   "name": "math-castle",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "沙子城堡數學對戰：遊戲化教學系統 (區網即時對戰)",
+  "main": "server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node server.js"
   },
   "keywords": [],
   "author": "",
@@ -12,6 +12,8 @@
   "type": "commonjs",
   "dependencies": {
     "express": "^5.3.0",
+    "mathjax": "^3.2.2",
+    "mathlive": "^0.111.4",
     "multer": "^2.5.0",
     "socket.io": "^4.8.4"
   }

@@ -48,6 +48,10 @@ hr { border: none; border-top: 1px solid rgba(255, 255, 255, 0.7); margin: 16px 
 .tag.type-choice { background: rgba(220, 252, 231, 0.9); color: #166534; }
 .tag.type-manual { background: rgba(254, 243, 199, 0.9); color: #92400e; }
 .tag.bank { background: rgba(243, 232, 255, 0.9); color: #6b21a8; }
+.tag.subject-math { background: rgba(224, 231, 255, 0.95); color: #3730a3; }
+.tag.subject-science { background: rgba(204, 251, 241, 0.95); color: #115e59; }
+.tag.subject-language { background: rgba(252, 231, 243, 0.95); color: #9d174d; }
+.q-opts .correct { color: #15803d; font-weight: bold; }
 .q-text { font-size: 16px; }
 .q-opts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; color: #374151; font-size: 14px; }
 .q-img { max-height: 80px; max-width: 100%; margin-top: 6px; display: block; border-radius: 8px; }

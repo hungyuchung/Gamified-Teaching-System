@@ -1,14 +1,5 @@
 // 老師端兩個頁面共用的小工具
 
-// 單色圖示 (來源 /icons.svg)，例：icon('save')
-function icon(name) {
-    return `<svg class="ic"><use href="/icons.svg#i-${name}"></use></svg>`;
-}
-
-function escapeHtml(s) {
-    return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
 const TYPE_NAMES = { input: '簡答題', choice: '選擇題', manual: '手動批改' };
 const TYPE_ICONS = { input: 'pencil', choice: 'check', manual: 'image' };
 function typeTag(type) {
@@ -16,6 +7,33 @@ function typeTag(type) {
 }
 function bankTag(bank) {
     return `<span class="tag bank">${icon('tag')}${escapeHtml(bank)}</span>`;
+}
+
+const SUBJECTS = {
+    math: { name: '數學', icon: 'sigma' },
+    science: { name: '自然', icon: 'flask' },
+    language: { name: '語文', icon: 'languages' }
+};
+function subjectTag(subject) {
+    const s = SUBJECTS[subject] || SUBJECTS.math;
+    return `<span class="tag subject-${subject}">${icon(s.icon)}${s.name}</span>`;
+}
+
+// 題目內容 (文字 + 選項 + 圖片)；語文科不排版算式
+function questionBody(q) {
+    const noMath = q.subject === 'language' ? 'no-math' : '';
+    return `<div class="q-text ${noMath}">${q.text}</div>
+        ${q.type === 'choice' ? `<div class="q-opts ${noMath}">${q.options.map((o, i) =>
+            `<span class="${q.answers.includes(o) ? 'correct' : ''}">${String.fromCharCode(65 + i)}. ${o}</span>`).join('')}</div>` : ''}
+        ${q.image ? `<img src="${q.image}" class="q-img">` : ''}`;
+}
+
+// 答案提示 (列表右下角)
+function answerHint(q) {
+    if (q.type === 'manual') return `<span class="hint">${icon(q.answerMode === 'text' ? 'keyboard' : 'calculator')}老師批改</span>`;
+    if (q.type === 'choice') return '';
+    const mode = q.answerMode === 'text' ? icon('keyboard') : icon('calculator');
+    return `<span class="hint ${q.subject === 'language' ? 'no-math' : ''}">${mode}答案：${q.answers.map(escapeHtml).join(' ／ ')}</span>`;
 }
 
 // 取得所有題庫名稱 (依名稱排序)
@@ -42,9 +60,4 @@ function filterQuestions(questions, bank, keyword) {
     return questions.filter(q =>
         (!bank || q.bank === bank) &&
         (!kw || q.text.toLowerCase().includes(kw)));
-}
-
-// MathJax 載入失敗 (例如沒網路) 時不影響操作
-function typeset(el) {
-    window.MathJax?.typesetPromise?.(el ? [el] : undefined).catch(() => {});
 }

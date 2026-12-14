@@ -4,26 +4,28 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>遊戲設定與控場</title>
-    <link rel="stylesheet" href="/glass.css">
-    <link rel="stylesheet" href="/teacher-common.css">
+    <link rel="stylesheet" href="/css/glass.css">
+    <link rel="stylesheet" href="/css/teacher.css">
     <script src="/socket.io/socket.io.js"></script>
-    <!-- MathJax 改為 async：在背景載入，不會卡住畫面顯示 -->
-    <script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <script src="/js/common.js"></script>
+    <!-- 數學式排版：從本機伺服器載入 (沒有網路也能用)，async 在背景載入不卡畫面 -->
+    <script src="/js/mathjax-config.js"></script>
+    <script async src="/vendor/mathjax/tex-mml-chtml.js"></script>
 </head>
 <body>
     <div class="bg-orbs"><span></span><span></span><span></span></div>
 
     <nav class="topnav glass">
-        <span class="brand"><svg class="ic"><use href="/icons.svg#i-castle"></use></svg>沙子城堡數學對戰</span>
-        <a href="/teacher.html" class="active"><svg class="ic"><use href="/icons.svg#i-settings"></use></svg>遊戲設定與控場</a>
-        <a href="/questions.html"><svg class="ic"><use href="/icons.svg#i-library"></use></svg>題目管理</a>
-        <a href="/board.html" target="_blank"><svg class="ic"><use href="/icons.svg#i-monitor"></use></svg>開啟觀戰視窗</a>
+        <span class="brand"><svg class="ic"><use href="/assets/icons.svg#i-castle"></use></svg>沙子城堡數學對戰</span>
+        <a href="/teacher.html" class="active"><svg class="ic"><use href="/assets/icons.svg#i-settings"></use></svg>遊戲設定與控場</a>
+        <a href="/questions.html"><svg class="ic"><use href="/assets/icons.svg#i-library"></use></svg>題目管理</a>
+        <a href="/board.html" target="_blank"><svg class="ic"><use href="/assets/icons.svg#i-monitor"></use></svg>開啟觀戰視窗</a>
     </nav>
 
     <main class="cols">
         <!-- 左：遊戲設定 -->
         <section class="panel glass" style="flex: 0 0 340px;">
-            <h2><svg class="ic"><use href="/icons.svg#i-sliders-horizontal"></use></svg>遊戲設定</h2>
+            <h2><svg class="ic"><use href="/assets/icons.svg#i-sliders-horizontal"></use></svg>遊戲設定</h2>
             <div class="panel-body">
                 <label>答錯冷卻秒數</label>
                 <input type="number" id="setCooldown" min="0" max="120">
@@ -61,22 +63,22 @@
                 <p class="hint">避免另一隊看大螢幕抄答案；雙方都答對後才公開。答錯的答案一律立即顯示。</p>
 
                 <button onclick="saveSettings()" class="gbtn blue" style="width:100%; margin-top:6px;">
-                    <svg class="ic"><use href="/icons.svg#i-save"></use></svg>套用設定
+                    <svg class="ic"><use href="/assets/icons.svg#i-save"></use></svg>套用設定
                 </button>
                 <p id="settingsMsg" class="hint" style="color:#16a34a; min-height:1.2em;"></p>
 
                 <hr>
-                <h3><svg class="ic"><use href="/icons.svg#i-swords"></use></svg>目前戰況</h3>
+                <h3><svg class="ic"><use href="/assets/icons.svg#i-swords"></use></svg>目前戰況</h3>
                 <div id="liveStats" class="live-stats"></div>
                 <button onclick="resetGame()" class="gbtn red" style="width:100%; margin-top:10px;">
-                    <svg class="ic"><use href="/icons.svg#i-rotate-ccw"></use></svg>重置遊戲（HP 回滿、AP 歸零）
+                    <svg class="ic"><use href="/assets/icons.svg#i-rotate-ccw"></use></svg>重置遊戲（HP 回滿、AP 歸零）
                 </button>
             </div>
         </section>
 
         <!-- 中：派題 -->
         <section class="panel glass">
-            <h2><svg class="ic"><use href="/icons.svg#i-rocket"></use></svg>派發題目</h2>
+            <h2><svg class="ic"><use href="/assets/icons.svg#i-rocket"></use></svg>派發題目</h2>
             <div class="toolbar">
                 <select id="bankFilter"></select>
                 <input type="search" id="searchBox" placeholder="搜尋題目文字..." oninput="renderQuestions()">
@@ -86,127 +88,13 @@
 
         <!-- 右：作答監控與手動批改 -->
         <section class="panel glass">
-            <h2><svg class="ic"><use href="/icons.svg#i-timer"></use></svg>即時作答與手動批改</h2>
+            <h2><svg class="ic"><use href="/assets/icons.svg#i-timer"></use></svg>即時作答與手動批改</h2>
             <div class="current-q" id="currentQ">尚未派發題目</div>
             <div class="panel-body" id="submissionMonitor"></div>
         </section>
     </main>
 
-    <script src="/teacher-common.js"></script>
-    <script>
-        const socket = io();
-        socket.emit('joinRole', 'teacher');
-        let allQuestions = [];
-        let currentQid = null;
-
-        // ===== 設定 =====
-        const SETTING_FIELDS = {
-            wrongCooldown: 'setCooldown', maxHp: 'setMaxHp', maxWall: 'setMaxWall', maxAp: 'setMaxAp',
-            attackDamage: 'setAttack', buildAmount: 'setBuild'
-        };
-        let settingsLoaded = false;
-        function fillSettings(s) {
-            for (const [key, id] of Object.entries(SETTING_FIELDS)) document.getElementById(id).value = s[key];
-            document.getElementById('setHideCorrect').checked = s.hideCorrectOnBoard;
-        }
-        function saveSettings() {
-            const next = { hideCorrectOnBoard: document.getElementById('setHideCorrect').checked };
-            for (const [key, id] of Object.entries(SETTING_FIELDS)) next[key] = document.getElementById(id).value;
-            socket.emit('updateSettings', next);
-            settingsLoaded = false; // 以伺服器回傳 (已檢查範圍) 的數值重新填入
-            const msg = document.getElementById('settingsMsg');
-            msg.innerText = '已套用';
-            setTimeout(() => msg.innerText = '', 2000);
-        }
-        function resetGame() {
-            if (confirm('確定要重置遊戲嗎？雙方 HP、城牆、AP 都會回到初始值。')) socket.emit('resetGame');
-        }
-
-        socket.on('syncState', (state) => {
-            if (!settingsLoaded) { fillSettings(state.settings); settingsLoaded = true; }
-            const s = state.settings;
-            document.getElementById('liveStats').innerHTML = ['red', 'blue'].map(t => {
-                const d = state[t];
-                return `<div class="live-team ${t}">
-                    <strong>${t === 'red' ? '紅隊' : '藍隊'}</strong>
-                    <span>${icon('heart')}${d.hp}/${s.maxHp}</span>
-                    <span>${icon('shield')}${d.wall}/${s.maxWall}</span>
-                    <span>${icon('zap')}${d.ap}/${s.maxAp}</span>
-                </div>`;
-            }).join('');
-
-            currentQid = state.currentQuestion?.id ?? null;
-            const cq = document.getElementById('currentQ');
-            cq.innerHTML = state.currentQuestion
-                ? `<strong style="white-space:nowrap;">目前題目：</strong><span>${state.currentQuestion.text}</span>`
-                : '尚未派發題目';
-            highlightCurrent();
-            typeset(cq);
-        });
-
-        // ===== 派題 =====
-        function applyQuestions(list) {
-            allQuestions = list;
-            fillBankFilter(document.getElementById('bankFilter'), allQuestions);
-            renderQuestions();
-        }
-        socket.on('questionsUpdated', applyQuestions);
-        fetch('/api/questions').then(r => r.json()).then(applyQuestions);
-
-        function renderQuestions() {
-            const list = filterQuestions(allQuestions,
-                document.getElementById('bankFilter').value,
-                document.getElementById('searchBox').value);
-            const box = document.getElementById('questionList');
-            box.innerHTML = list.length ? list.map(q => `
-                <div class="q-item" data-id="${q.id}">
-                    <div class="q-tags">${typeTag(q.type)}${bankTag(q.bank)}</div>
-                    <div class="q-text">${q.text}</div>
-                    ${q.type === 'choice' ? `<div class="q-opts">${q.options.map((o, i) => `<span>${String.fromCharCode(65 + i)}. ${o}</span>`).join('')}</div>` : ''}
-                    ${q.image ? `<img src="${q.image}" class="q-img">` : ''}
-                    <div class="q-actions">
-                        <button onclick="pushQ(${q.id})" class="gbtn blue">${icon('rocket')}派發此題</button>
-                        ${q.type !== 'manual' ? `<span class="hint">答案：${escapeHtml(q.answer)}</span>` : ''}
-                    </div>
-                </div>`).join('') : '<p class="hint">這個題庫沒有題目，請到「題目管理」新增。</p>';
-            highlightCurrent();
-            typeset(box);
-        }
-        function highlightCurrent() {
-            document.querySelectorAll('#questionList .q-item').forEach(el =>
-                el.classList.toggle('current', el.dataset.id == currentQid));
-        }
-        function pushQ(id) {
-            socket.emit('pushQuestion', id);
-        }
-
-        // ===== 作答監控 / 手動批改 =====
-        socket.on('manualSubmissionReceived', (subs) => {
-            let html = '';
-            for (const team of ['red', 'blue']) {
-                const s = subs[team];
-                if (!s || s.sketchData === undefined) continue; // 只顯示手動批改題
-                const teamName = team === 'red' ? '紅隊' : '藍隊';
-                html += `
-                    <div class="q-item">
-                        <h3 style="color:${team === 'red' ? '#b91c1c' : '#1d4ed8'};">${icon('flag')}${teamName}（耗時 ${s.elapsedTime} 秒）</h3>
-                        <p>輸入答案：<strong>${escapeHtml(s.answer) || '(無文字)'}</strong></p>
-                        ${s.sketchData ? `<img src="${s.sketchData}" class="sketch-preview">` : ''}
-                        ${s.pending ? `
-                        <div class="q-actions">
-                            <button onclick="grade('${team}', 2)" class="gbtn green">${icon('circle-check')}先答對 (+2 AP)</button>
-                            <button onclick="grade('${team}', 1)" class="gbtn yellow">${icon('circle-check')}後答對 (+1 AP)</button>
-                            <button onclick="grade('${team}', 0)" class="gbtn red">${icon('circle-x')}答錯 (冷卻後重答)</button>
-                        </div>` : `<p style="color:#16a34a; font-weight:bold;">${icon('circle-check')} 已批改：答對</p>`}
-                    </div>`;
-            }
-            document.getElementById('submissionMonitor').innerHTML =
-                html || '<p class="hint">手動批改題的學生作答會顯示在這裡。</p>';
-        });
-
-        function grade(team, ap) {
-            socket.emit('manualGrade', { team, earnedAP: ap });
-        }
-    </script>
+    <script src="/js/teacher-common.js"></script>
+    <script src="/js/teacher.js"></script>
 </body>
 </html>

@@ -1,0 +1,55 @@
+/* 題目管理 (questions.html) */
+
+/* 導覽列右側的檢視切換 */
+.view-tabs { margin-left: auto; display: flex; gap: 4px; padding: 3px; background: rgba(255, 255, 255, 0.45); border-radius: 12px; }
+.view-tabs button {
+    display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px;
+    border: none; border-radius: 9px; background: transparent; color: var(--text-soft);
+    font: bold 13px inherit; font-family: inherit; cursor: pointer;
+}
+.view-tabs button:hover { background: rgba(255, 255, 255, 0.6); }
+.view-tabs button.active { background: rgba(79, 70, 229, 0.85); color: white; }
+
+/* 三種檢視：只看表單 / 只看題庫 / 並排 */
+.form-panel { flex: 0 0 480px; }
+#qMain[data-view="form"] .list-panel,
+#qMain[data-view="list"] .form-panel { display: none; }
+#qMain[data-view="form"] .form-panel { flex: 1; }
+#qMain[data-view="form"] .q-form { max-width: 820px; margin: 0 auto; }
+
+.editor-toolbar { display: flex; align-items: center; gap: 10px; margin: 6px 0 2px; }
+.editor-toolbar .hint { margin: 0; }
+.editor-toolbar .gbtn { flex: none; white-space: nowrap; }
+.sub-section { margin-top: 6px; }
+.checks { display: flex; gap: 18px; flex-wrap: wrap; }
+
+/* 選項 / 可接受答案的每一列 */
+.item-row { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
+.item-row input[type="text"] { margin: 0; flex: 1; }
+.item-row input[type="radio"] { width: 20px; height: 20px; margin: 0; flex-shrink: 0; accent-color: #16a34a; cursor: pointer; }
+.item-row .letter { width: 22px; font-weight: bold; color: #b45309; text-align: center; flex-shrink: 0; }
+.icon-btn {
+    width: 34px; height: 34px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid rgba(255, 255, 255, 0.8); border-radius: 10px; background: rgba(255, 255, 255, 0.55);
+    color: var(--text-soft); cursor: pointer;
+}
+.icon-btn:hover { background: rgba(255, 255, 255, 0.9); color: var(--text); }
+.icon-btn.danger:hover { color: #dc2626; }
+
+/* 預覽 */
+.preview { min-height: 60px; padding: 10px 14px; border-radius: 12px; background: rgba(255, 255, 255, 0.75); border: 1px dashed rgba(100, 116, 139, 0.5); font-size: 17px; }
+.preview .pv-opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; margin-top: 8px; }
+.preview .pv-opt { padding: 4px 10px; border-radius: 8px; background: rgba(241, 245, 249, 0.9); border: 1px solid #e2e8f0; }
+.preview .pv-opt.correct { border-color: #16a34a; background: rgba(220, 252, 231, 0.9); }
+.preview .pv-answers { margin-top: 8px; font-size: 14px; color: #15803d; }
+
+/* 算式編輯器浮層：放在上半部，下半部留給 MathLive 的數學鍵盤 */
+.math-editor { position: fixed; inset: 0; z-index: 100; background: rgba(15, 23, 42, 0.25); display: flex; justify-content: center; align-items: flex-start; padding-top: 8vh; }
+.math-editor[hidden] { display: none; }
+.math-editor-box { width: min(720px, 92vw); padding: 18px 22px; }
+.math-editor-box h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }
+math-field {
+    display: block; width: 100%; font-size: 30px; padding: 10px 14px;
+    border-radius: 12px; border: 2px solid #818cf8; background: white;
+}
+math-field:focus-within { outline: none; box-shadow: 0 0 0 4px rgba(129, 140, 248, 0.3); }
