@@ -56,7 +56,21 @@ function removeUploadedImage(imageUrl) {
 const DB_FILE = path.join(DATA_DIR, 'questions.json');
 const DEFAULT_BANK = '未分類';
 const SUBJECTS = ['math', 'science', 'language'];
-let questions = fs.existsSync(DB_FILE) ? JSON.parse(fs.readFileSync(DB_FILE)) : [
+// 讀取題庫檔 (去掉 Windows 記事本可能加上的 BOM)
+function readQuestionsFile() {
+    const list = JSON.parse(fs.readFileSync(DB_FILE, 'utf8').replace(/^\uFEFF/, ''));
+    if (!Array.isArray(list)) throw new Error('最外層必須是 [ ... ] 陣列');
+    return list;
+}
+let questions;
+if (fs.existsSync(DB_FILE)) {
+    try { questions = readQuestionsFile(); }
+    catch (e) {
+        console.error('\n[錯誤] data/questions.json 格式有誤，伺服器未啟動 (以免覆蓋你的題庫)：\n  ' + e.message + '\n請修正後再啟動。\n');
+        process.exit(1);
+    }
+}
+questions = questions || [
     {
         id: 1,
         bank: DEFAULT_BANK,
@@ -86,8 +100,10 @@ function normalizeQuestion(q) {
 }
 questions.forEach(normalizeQuestion);
 
+let lastSavedText = '';
 function saveQuestions() {
-    fs.writeFileSync(DB_FILE, JSON.stringify(questions, null, 2));
+    lastSavedText = JSON.stringify(questions, null, 2);
+    fs.writeFileSync(DB_FILE, lastSavedText);
 }
 
 function parseJsonArray(text) {
@@ -462,6 +478,20 @@ io.on('connection', (socket) => {
         broadcastBoard();
         sendManualSubs();
     });
+});
+
+// 伺服器執行中直接修改 / 取代 data/questions.json (例如貼上 AI 產生的題目) 時，自動重新載入
+fs.watchFile(DB_FILE, { interval: 1000 }, () => {
+    let text;
+    try { text = fs.readFileSync(DB_FILE, 'utf8'); } catch { return; }
+    if (text === lastSavedText) return; // 自己剛存的，不用重讀
+    try {
+        questions = readQuestionsFile().map(normalizeQuestion);
+        console.log(`[題庫] 偵測到 questions.json 被修改，已重新載入 ${questions.length} 題`);
+        io.to('teacher').emit('questionsUpdated', questions);
+    } catch (e) {
+        console.error('[題庫] questions.json 格式有誤，暫不載入 (目前題庫不變)：' + e.message);
+    }
 });
 
 server.listen(3000, '0.0.0.0', () => {
