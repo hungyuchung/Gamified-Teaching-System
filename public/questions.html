@@ -120,7 +120,9 @@
 
         <!-- 右：題庫列表 -->
         <section class="panel glass list-panel">
-            <h2><svg class="ic"><use href="/assets/icons.svg#i-library"></use></svg>題庫列表</h2>
+            <h2><svg class="ic"><use href="/assets/icons.svg#i-library"></use></svg>題庫列表
+                <button type="button" class="gbtn ghost small h2-btn" id="openImportBtn"><svg class="ic"><use href="/assets/icons.svg#i-upload"></use></svg>匯入題目</button>
+            </h2>
             <div class="toolbar">
                 <select id="bankFilter"></select>
                 <input type="search" id="searchBox" placeholder="搜尋題目文字...">
@@ -138,6 +140,32 @@
             <div class="q-actions">
                 <button type="button" class="gbtn green" id="mathInsertBtn"><svg class="ic"><use href="/assets/icons.svg#i-check"></use></svg>插入</button>
                 <button type="button" class="gbtn ghost" id="mathCancelBtn"><svg class="ic"><use href="/assets/icons.svg#i-x"></use></svg>取消</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 匯入題目：貼上 (或選擇檔案) AI 產生的 JSON，先檢查再匯入 -->
+    <div id="importDialog" class="math-editor import-dialog" hidden>
+        <div class="math-editor-box import-box glass glass-strong">
+            <h3><svg class="ic"><use href="/assets/icons.svg#i-file-json"></use></svg>匯入題目 (JSON)</h3>
+            <ol class="import-steps hint">
+                <li>按「複製 AI 提示詞」，貼給 ChatGPT / Gemini / Claude 等 AI，並在後面說明想要的題目 (單元、題數、難度…)。</li>
+                <li>把 AI 回覆的 JSON 貼到下面 (或選擇 .json 檔案)，按「檢查」。</li>
+                <li>確認預覽沒問題後，按「匯入」。</li>
+            </ol>
+            <div class="import-tools">
+                <button type="button" class="gbtn blue" id="copyPromptBtn"><svg class="ic"><use href="/assets/icons.svg#i-copy"></use></svg>複製 AI 提示詞</button>
+                <label class="gbtn ghost file-btn"><svg class="ic"><use href="/assets/icons.svg#i-upload"></use></svg>選擇 JSON 檔案<input type="file" id="importFile" accept=".json,application/json,.txt" hidden></label>
+                <label class="import-bank">匯入到題庫
+                    <input type="text" id="importBank" list="bankList" placeholder="留空＝依 JSON 的 bank">
+                </label>
+            </div>
+            <textarea id="importText" rows="8" spellcheck="false" placeholder='[&#10;  { "subject": "math", "type": "input", "text": "$2x+1=7$，x=？", "answers": ["3"] }&#10;]'></textarea>
+            <div id="importResult" class="import-result"></div>
+            <div class="q-actions">
+                <button type="button" class="gbtn blue" id="importCheckBtn"><svg class="ic"><use href="/assets/icons.svg#i-search"></use></svg>檢查</button>
+                <button type="button" class="gbtn green" id="importDoBtn" disabled><svg class="ic"><use href="/assets/icons.svg#i-check"></use></svg>匯入</button>
+                <button type="button" class="gbtn ghost" id="importCloseBtn"><svg class="ic"><use href="/assets/icons.svg#i-x"></use></svg>關閉</button>
             </div>
         </div>
     </div>

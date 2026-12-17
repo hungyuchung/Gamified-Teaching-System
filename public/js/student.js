@@ -109,7 +109,7 @@ socket.on('newQuestion', (q) => {
     const box = document.getElementById('questionBox');
     // 語文科不排版算式 (避免文字中的 $ 被當成數學式)
     const noMath = q.subject === 'language' ? 'no-math' : '';
-    box.innerHTML = `<div class="${noMath}">${q.text}</div>`;
+    box.innerHTML = `<div class="q-lines ${noMath}">${q.text}</div>`;
     if (q.image) {
         const img = document.createElement('img');
         img.src = q.image;

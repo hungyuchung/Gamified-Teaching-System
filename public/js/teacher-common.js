@@ -22,7 +22,7 @@ function subjectTag(subject) {
 // 題目內容 (文字 + 選項 + 圖片)；語文科不排版算式
 function questionBody(q) {
     const noMath = q.subject === 'language' ? 'no-math' : '';
-    return `<div class="q-text ${noMath}">${q.text}</div>
+    return `<div class="q-text q-lines ${noMath}">${q.text}</div>
         ${q.type === 'choice' ? `<div class="q-opts ${noMath}">${q.options.map((o, i) =>
             `<span class="${q.answers.includes(o) ? 'correct' : ''}">${String.fromCharCode(65 + i)}. ${o}</span>`).join('')}</div>` : ''}
         ${q.image ? `<img src="${q.image}" class="q-img">` : ''}`;

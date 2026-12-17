@@ -62,3 +62,6 @@ body { font-family: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-se
 .gbtn.amber  { --btn: 217, 119, 6; }
 .gbtn.yellow { --btn: 202, 138, 4; }
 .gbtn.ghost  { --btn: 255, 255, 255; color: var(--text); background: rgba(255, 255, 255, 0.5); box-shadow: none; }
+
+/* 題目文字：保留出題時打的換行 */
+.q-lines { white-space: pre-line; }

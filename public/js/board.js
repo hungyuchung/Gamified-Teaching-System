@@ -51,7 +51,7 @@ function launchBoulder(fromTeam, toTeam) {
 
 socket.on('newQuestion', (q) => {
     const noMath = q.subject === 'language' ? 'no-math' : ''; // 語文科不排版算式
-    document.getElementById('boardQ').innerHTML = `<span class="${noMath}">目前題目：${q.text}</span>`;
+    document.getElementById('boardQ').innerHTML = `<span class="q-lines ${noMath}">目前題目：${q.text}</span>`;
     const grid = document.getElementById('boardOptions');
     if (q.type === 'choice' && q.options.length) {
         // 4 個以內排一列；更多時分兩列

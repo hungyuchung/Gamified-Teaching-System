@@ -43,7 +43,7 @@ socket.on('syncState', (state) => {
     currentQid = state.currentQuestion?.id ?? null;
     const cq = document.getElementById('currentQ');
     cq.innerHTML = state.currentQuestion
-        ? `<strong style="white-space:nowrap;">目前題目：</strong><span class="${state.currentQuestion.subject === 'language' ? 'no-math' : ''}">${state.currentQuestion.text}</span>`
+        ? `<strong style="white-space:nowrap;">目前題目：</strong><span class="q-lines ${state.currentQuestion.subject === 'language' ? 'no-math' : ''}">${state.currentQuestion.text}</span>`
         : '尚未派發題目';
     highlightCurrent();
     typeset(cq);

@@ -10,7 +10,7 @@ const server = http.createServer(app);
 const io = new Server(server, { maxHttpBufferSize: 5e6 }); // 允許傳輸手寫草稿圖片
 
 app.use(express.static('public'));
-app.use(express.json());
+app.use(express.json({ limit: '5mb' })); // 匯入題目時內容可能較大
 // 數學相關套件由本機提供 (npm install 時下載)，教室沒有網路也能使用
 app.use('/vendor/mathjax', express.static(path.join(__dirname, 'node_modules', 'mathjax', 'es5')));
 app.use('/vendor/mathlive', express.static(path.join(__dirname, 'node_modules', 'mathlive')));
@@ -183,6 +183,91 @@ app.put('/api/questions/:id', upload.single('image'), (req, res) => {
     }
     questionsChanged();
     res.json({ success: true, question: q });
+});
+
+// ===== 匯入題目 (貼上 AI 產生的 JSON)：先檢查 (dryRun)，確認後才真的加入 =====
+const TYPE_ALIASES = { input: 'input', '簡答': 'input', '簡答題': 'input', '填充': 'input',
+    choice: 'choice', '選擇': 'choice', '選擇題': 'choice',
+    manual: 'manual', '手動': 'manual', '手動批改': 'manual', '申論': 'manual' };
+const SUBJECT_ALIASES = { math: 'math', '數學': 'math', science: 'science', '自然': 'science', '理化': 'science',
+    language: 'language', '語文': 'language', '國文': 'language', '英文': 'language', '日文': 'language' };
+const toList = v => (Array.isArray(v) ? v : (v === undefined || v === null || v === '') ? [] : [v])
+    .map(x => String(x).trim()).filter(Boolean);
+const sameText = (a, b) => String(a).replace(/\s+/g, '') === String(b).replace(/\s+/g, '');
+
+// 把一筆匯入資料整理成題目；有問題就 throw 說明文字
+function importItem(raw, bankOverride) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('每一題都要是 { ... } 物件');
+    const text = String(raw.text ?? raw.question ?? '').trim();
+    if (!text) throw new Error('缺少題目文字 (text)');
+    const options = toList(raw.options);
+    const typeKey = String(raw.type ?? '').trim();
+    const type = TYPE_ALIASES[typeKey] || TYPE_ALIASES[typeKey.toLowerCase()] || (typeKey ? null : (options.length ? 'choice' : 'input'));
+    if (!type) throw new Error(`題型「${typeKey}」看不懂，請用 input / choice / manual`);
+    const subjectKey = String(raw.subject ?? '').trim();
+    const subject = SUBJECT_ALIASES[subjectKey] || SUBJECT_ALIASES[subjectKey.toLowerCase()] || 'math';
+    let answers = toList(raw.answers ?? raw.answer);
+
+    if (type === 'choice') {
+        if (options.length < 2) throw new Error('選擇題至少要 2 個選項 (options)');
+        if (new Set(options).size !== options.length) throw new Error('選項有重複');
+        // 答案寫成 A / B / C… 且選項裡沒有同樣文字時，換成對應選項
+        answers = answers.map(a => {
+            if (options.includes(a)) return a;
+            const i = /^[A-Za-z]$/.test(a) ? a.toUpperCase().charCodeAt(0) - 65 : -1;
+            return i >= 0 && i < options.length ? options[i] : a;
+        });
+        const wrong = answers.filter(a => !options.includes(a));
+        if (wrong.length) throw new Error(`答案「${wrong.join('、')}」不在選項裡`);
+        if (!answers.length) throw new Error('選擇題要指定正確答案 (answers)');
+    } else if (type === 'input') {
+        if (!answers.length) throw new Error('簡答題至少要 1 個正確答案 (answers)');
+    } else {
+        answers = [];
+    }
+    const isLang = subject === 'language';
+    return normalizeQuestion({
+        bank: String(bankOverride || raw.bank || '').trim(),
+        subject, type,
+        answerMode: raw.answerMode ?? (isLang ? 'text' : 'numpad'),
+        text,
+        options: type === 'choice' ? options : [],
+        answers,
+        ignoreCase: raw.ignoreCase ?? isLang,
+        ignoreSpaces: raw.ignoreSpaces ?? isLang,
+        image: ''
+    });
+}
+
+app.post('/api/questions/import', (req, res) => {
+    const body = req.body || {};
+    let list = body.questions;
+    if (list && !Array.isArray(list) && Array.isArray(list.questions)) list = list.questions;
+    if (!Array.isArray(list)) return res.status(400).json({ success: false, message: '最外層必須是 [ ... ] 陣列' });
+
+    const valid = [], errors = [], duplicates = [];
+    list.forEach((raw, index) => {
+        try {
+            const q = importItem(raw, body.bank);
+            const dup = questions.some(o => o.bank === q.bank && o.type === q.type && sameText(o.text, q.text))
+                || valid.some(o => o.bank === q.bank && o.type === q.type && sameText(o.text, q.text));
+            (dup ? duplicates : valid).push(dup ? { index, text: q.text } : q);
+        } catch (e) {
+            errors.push({ index, text: String(raw?.text ?? raw?.question ?? '').slice(0, 60), message: e.message });
+        }
+    });
+
+    if (!body.dryRun && valid.length) {
+        let id = Date.now();
+        const used = new Set(questions.map(q => q.id));
+        for (const q of valid) {
+            while (used.has(id)) id++;
+            used.add(id);
+            questions.push({ id, ...q });
+        }
+        questionsChanged();
+    }
+    res.json({ success: true, dryRun: !!body.dryRun, total: list.length, valid, errors, duplicates, added: body.dryRun ? 0 : valid.length });
 });
 
 // API: 刪除題目

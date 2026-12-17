@@ -113,7 +113,7 @@ function updatePreview() {
     previewTimer = setTimeout(() => {
         const type = $('qType').value;
         const noMath = $('qSubject').value === 'language' ? 'no-math' : '';
-        let html = `<div class="${noMath}">${$('qText').value || '<span class="hint">（題目內容）</span>'}</div>`;
+        let html = `<div class="q-lines ${noMath}">${$('qText').value || '<span class="hint">（題目內容）</span>'}</div>`;
         if (type === 'choice') {
             html += `<div class="pv-opts ${noMath}">${readOptions().map((o, i) =>
                 `<div class="pv-opt ${o.correct ? 'correct' : ''}"><b>${String.fromCharCode(65 + i)}.</b> ${o.text}</div>`).join('')}</div>`;
@@ -326,3 +326,153 @@ function applyQuestions(list) {
 socket.on('questionsUpdated', applyQuestions);
 fetch('/api/questions').then(r => r.json()).then(applyQuestions);
 toggleFields();
+
+// =====================================================================
+// 匯入題目 (JSON)
+// =====================================================================
+const AI_PROMPT = `請幫我出題，只輸出一個 JSON 陣列，不要加任何說明文字、不要加註解。格式範例：
+[
+  {
+    "bank": "一元二次方程式",
+    "subject": "math",
+    "type": "input",
+    "text": "$x^2-5x+6=0$\\n請問較大的一解為？",
+    "answers": ["3"]
+  },
+  {
+    "bank": "一元二次方程式",
+    "subject": "math",
+    "type": "choice",
+    "text": "方程式 $\\\\left(x-1\\\\right)^2=-4$ 的解的情形為何？",
+    "options": ["相異兩實數解", "重根", "無實數解"],
+    "answers": ["無實數解"]
+  }
+]
+
+欄位說明：
+- bank：題庫名稱 (同一批題目用同一個名稱)
+- subject：math (數學) / science (自然) / language (語文)
+- type：input (簡答，自動批改) / choice (選擇) / manual (老師手動批改，answers 給 [])
+- text：題目文字，要換行請用 \\n
+- options：只有選擇題需要，2～6 個選項文字，不要加 A. B. 這類編號
+- answers：簡答題列出所有可接受的答案；選擇題填正確選項的「完整文字」
+
+規則：
+1. 數學式用 LaTeX，並用一個 $ 包起來，例如 $\\\\frac{3}{4}$、$\\\\sqrt{2}$。因為是 JSON，反斜線一律要寫兩個 (\\\\frac、\\\\sqrt、\\\\left()。
+2. 數學與自然的簡答題，學生只能用數字鍵盤作答 (數字、負號 -、小數點 .、分數線 /)，所以答案只能用這些符號；分數請化成最簡分數 (例如 -3/2)，並在題目中提醒「以最簡分數作答」。
+3. 語文科 (language) 的簡答題，學生用鍵盤打字；answers 可列出多種可接受的寫法。
+4. 不要輸出 id 欄位。
+5. 請逐題驗算答案是否正確。
+
+我的需求：`;
+
+let importChecked = null; // 最近一次檢查的內容 (內容改了就要重新檢查)
+
+function openImport() {
+    $('importDialog').hidden = false;
+    $('importText').focus();
+}
+function closeImport() { $('importDialog').hidden = true; }
+
+// AI 常把 JSON 包在 ```json ... ``` 裡，或前後多一段說明，這裡盡量取出陣列本體
+function extractJson(text) {
+    let t = text.replace(/^\uFEFF/, '').trim();
+    const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fence) t = fence[1].trim();
+    if (!/^[\[{]/.test(t)) {
+        const start = t.search(/[\[{]/);
+        if (start >= 0) t = t.slice(start, Math.max(t.lastIndexOf(']'), t.lastIndexOf('}')) + 1);
+    }
+    return JSON.parse(t);
+}
+
+function importRequestBody(dryRun) {
+    return JSON.stringify({ questions: importChecked.data, bank: $('importBank').value.trim(), dryRun });
+}
+
+function resetImportCheck() {
+    importChecked = null;
+    $('importDoBtn').disabled = true;
+    $('importDoBtn').innerHTML = `${icon('check')}匯入`;
+}
+
+$('openImportBtn').onclick = openImport;
+$('importCloseBtn').onclick = closeImport;
+$('importDialog').addEventListener('mousedown', e => { if (e.target === $('importDialog')) closeImport(); });
+$('importText').oninput = () => { resetImportCheck(); $('importResult').innerHTML = ''; };
+$('importBank').oninput = () => { if (importChecked) resetImportCheck(); };
+
+$('copyPromptBtn').onclick = async () => {
+    const btn = $('copyPromptBtn');
+    try {
+        await navigator.clipboard.writeText(AI_PROMPT);
+    } catch {
+        // 非 https / localhost 時瀏覽器不讓網頁直接寫入剪貼簿，改用舊方法
+        const ta = document.createElement('textarea');
+        ta.value = AI_PROMPT; document.body.appendChild(ta); ta.select();
+        document.execCommand('copy'); ta.remove();
+    }
+    btn.innerHTML = `${icon('check')}已複製！`;
+    setTimeout(() => btn.innerHTML = `${icon('copy')}複製 AI 提示詞`, 1800);
+};
+
+$('importFile').onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    $('importText').value = await file.text();
+    e.target.value = '';
+    $('importText').dispatchEvent(new Event('input'));
+    $('importCheckBtn').click();
+};
+
+$('importCheckBtn').onclick = async () => {
+    const out = $('importResult');
+    resetImportCheck();
+    let data;
+    try {
+        data = extractJson($('importText').value);
+    } catch (e) {
+        out.innerHTML = `<p class="import-summary"><span class="bad">${icon('circle-alert')} JSON 格式有誤：${escapeHtml(e.message)}</span></p>
+            <p class="hint">常見原因：少了逗號或括號、最後一項後面多了逗號、反斜線只寫了一個 (要寫 \\\\frac)。可以把錯誤訊息貼給 AI 請它修正。</p>`;
+        return;
+    }
+    if (!Array.isArray(data) && Array.isArray(data?.questions)) data = data.questions;
+    if (!Array.isArray(data)) data = [data];
+    importChecked = { data };
+
+    const res = await fetch('/api/questions/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: importRequestBody(true) });
+    const r = await res.json();
+    if (!r.success) { out.innerHTML = `<p class="import-summary"><span class="bad">${escapeHtml(r.message)}</span></p>`; resetImportCheck(); return; }
+
+    const label = (x) => `第 ${x.index + 1} 題${x.text ? `「${escapeHtml(x.text.replace(/\s+/g, ' ').slice(0, 40))}」` : ''}`;
+    out.innerHTML = `
+        <p class="import-summary">共 ${r.total} 題：<span class="ok">可匯入 ${r.valid.length} 題</span>
+            ${r.errors.length ? `、<span class="bad">有問題 ${r.errors.length} 題 (不會匯入)</span>` : ''}
+            ${r.duplicates.length ? `、<span class="dup">題庫已有相同題目 ${r.duplicates.length} 題 (略過)</span>` : ''}</p>
+        ${r.errors.length ? `<ul class="import-errors">${r.errors.map(x => `<li>${label(x)}：${escapeHtml(x.message)}</li>`).join('')}</ul>` : ''}
+        ${r.duplicates.length ? `<ul class="import-errors" style="color:#b45309">${r.duplicates.map(x => `<li>${label(x)}</li>`).join('')}</ul>` : ''}
+        <div class="import-preview">${r.valid.map(q => `
+            <div class="q-item">
+                <div class="q-tags">${subjectTag(q.subject)}${typeTag(q.type)}${bankTag(q.bank)}</div>
+                ${questionBody(q)}
+                <div class="q-actions">${answerHint(q)}</div>
+            </div>`).join('')}</div>`;
+    typeset(out);
+    if (r.valid.length) {
+        $('importDoBtn').disabled = false;
+        $('importDoBtn').innerHTML = `${icon('check')}匯入 ${r.valid.length} 題`;
+    }
+};
+
+$('importDoBtn').onclick = async () => {
+    if (!importChecked) return;
+    $('importDoBtn').disabled = true;
+    const res = await fetch('/api/questions/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: importRequestBody(false) });
+    const r = await res.json();
+    if (!r.success) { alert(r.message); return; }
+    closeImport();
+    $('importText').value = '';
+    $('importResult').innerHTML = '';
+    resetImportCheck();
+    showMsg(`已匯入 ${r.added} 題`);
+};
